@@ -9,10 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/cn";
 import { LOCALES, useI18n, type Locale } from "@/lib/i18n";
-import { navigation } from "@/lib/navigation";
+import { activeHref, navigation } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 
 import { CommandPalette } from "./command-palette";
+import { UserMenu } from "./user-menu";
 
 const SIDEBAR_KEY = "crm.sidebar.collapsed";
 
@@ -52,7 +53,7 @@ function SidebarNav({ compact, onNavigate }: { compact: boolean; onNavigate?: ()
           )}
           <ul className="flex flex-col gap-0.5">
             {section.items.map((item) => {
-              const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              const active = activeHref(pathname) === item.href;
               const Icon = item.icon;
               return (
                 <li key={item.href}>
@@ -190,6 +191,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {resolved === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </Button>
+            <UserMenu />
           </div>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-10">{children}</main>

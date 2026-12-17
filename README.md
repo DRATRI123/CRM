@@ -35,6 +35,7 @@ psql -U postgres -c "CREATE ROLE crm_owner LOGIN CREATEROLE PASSWORD 'crm_owner'
 
 # 2. Core API
 cd backend
+export JWT_SECRET=$(openssl rand -hex 32) DATA_ENCRYPTION_KEY=$(openssl rand -base64 32)
 DATABASE_URL=postgres://crm_app:crm_app@localhost/crm \
 MIGRATION_DATABASE_URL=postgres://crm_owner:crm_owner@localhost/crm cargo run -- migrate
 DATABASE_URL=postgres://crm_app:crm_app@localhost/crm cargo run
@@ -72,5 +73,13 @@ cd frontend && npm test && npm run build
 | `CORS_ALLOWED_ORIGINS` | api | `http://localhost:3000` (comma-separated; https only in production) |
 | `LOG_FORMAT` | api | `pretty` in dev, `json` in production |
 | `DATABASE_MAX_CONNECTIONS`, `REQUEST_TIMEOUT_SECS`, `MAX_BODY_BYTES` | api | `20`, `30`, `2097152` |
+| `JWT_SECRET` | api | required, ≥ 32 bytes — signs access tokens |
+| `DATA_ENCRYPTION_KEY` / `DATA_ENCRYPTION_KEY_ID` | api | required, base64 of 32 bytes — AES-256-GCM for MFA secrets / `k1` |
+| `REDIS_URL` | api | optional in dev (in-memory rate limits); required in production |
+| `SMTP_URL`, `MAIL_FROM` | api | unset → emails are logged (dev); required in production |
+| `PUBLIC_WEB_URL` | api | `http://localhost:3000` — base for links in emails |
+| `ACCESS_TOKEN_TTL_SECS`, `SESSION_TTL_DAYS` | api | `900`, `30` |
+| `MAX_FAILED_LOGINS`, `LOCKOUT_MINUTES` | api | `5`, `15` |
+| `ALLOW_SIGNUP`, `SECURE_COOKIES`, `TRUST_PROXY` | api | `true`, `false` (forced on in production), `false` |
 | `INTELLIGENCE_INTERNAL_SECRET` | intelligence | required, ≥ 32 chars |
 | `NEXT_PUBLIC_API_URL` | web | `http://localhost:8080` |

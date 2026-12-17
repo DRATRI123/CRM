@@ -26,7 +26,20 @@ type I18nValue = {
   setLocale: (l: Locale) => void;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
   formatDateTime: (d: Date) => string;
+  /** "3 minutes ago", localised. */
+  formatRelative: (d: Date) => string;
 };
+
+export function relativeTime(locale: Locale, d: Date, now: Date = new Date()): string {
+  const rtf = new Intl.RelativeTimeFormat(intlLocale[locale], { numeric: "auto" });
+  const secs = Math.round((d.getTime() - now.getTime()) / 1000);
+  const abs = Math.abs(secs);
+  if (abs < 45) return rtf.format(0, "second");
+  if (abs < 3600) return rtf.format(Math.round(secs / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(secs / 3600), "hour");
+  if (abs < 86400 * 30) return rtf.format(Math.round(secs / 86400), "day");
+  return new Intl.DateTimeFormat(intlLocale[locale], { dateStyle: "medium" }).format(d);
+}
 
 const I18nContext = createContext<I18nValue | null>(null);
 
@@ -54,6 +67,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       t: (key, vars) => translate(locale, key, vars),
       formatDateTime: (d) =>
         new Intl.DateTimeFormat(intlLocale[locale], { dateStyle: "medium", timeStyle: "medium" }).format(d),
+      formatRelative: (d) => relativeTime(locale, d),
     }),
     [locale, setLocale],
   );

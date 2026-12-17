@@ -3,6 +3,7 @@
 //! Module map (see docs/ARCHITECTURE.md):
 //! * [`config`]    typed environment configuration
 //! * [`db`]        pools, migrations and tenant-scoped (RLS) transactions
+//! * [`auth`]      identity, sessions, MFA, password reset
 //! * [`authz`]     permission catalog and RBAC/ABAC evaluation
 //! * [`audit`]     append-only audit trail
 //! * [`http`]      router, middleware, OpenAPI
@@ -10,12 +11,16 @@
 //! * [`error`]     error type and JSON envelope
 
 pub mod audit;
+pub mod auth;
 pub mod authz;
 pub mod config;
+pub mod crypto;
 pub mod db;
 pub mod error;
 pub mod http;
 pub mod internal_auth;
+pub mod mail;
+pub mod rate_limit;
 pub mod telemetry;
 
 pub use http::{AppState, router};

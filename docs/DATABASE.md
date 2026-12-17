@@ -46,11 +46,25 @@ audit_logs (append-only, per company or platform-level)
 | `membership_roles` | Assign a role to a membership, optionally restricted to a branch and/or department. |
 | `audit_logs` | Who did what, when, from where (`request_id`, IP, UA), with a JSON diff. |
 
+## Implemented (Phase 2 — authentication)
+
+All auth tables are **per-user** (no `company_id`) and protected by an `own_rows` RLS policy: `user_id = app_current_user()`. The few flows that must find a user *before* anyone is signed in go through narrow `SECURITY DEFINER` functions (`search_path` pinned, `EXECUTE` revoked from `PUBLIC`, granted to `crm_app` only), so the runtime role never gets a table-wide read.
+
+| Object | Purpose |
+|---|---|
+| `users` (+columns) | `failed_login_count`, `locked_until` (lockout), `password_changed_at`, `mfa_enabled`. |
+| `sessions` | One per signed-in device: user agent, IP, created/last-seen/expiry, `revoked_at` + reason. Access tokens carry the session id and are rejected once it is revoked. |
+| `refresh_tokens` | Rotating opaque tokens (SHA-256 stored). A used token presented again revokes the whole session (reuse detection). |
+| `login_events` | Sign-in history: success / failure kind, IP, user agent. |
+| `mfa_totp` | TOTP secret encrypted with AES-256-GCM (`key_id` for rotation), `confirmed_at`, `last_used_step` (replay guard). |
+| `mfa_recovery_codes` | Ten single-use codes, SHA-256 stored. |
+| `password_reset_tokens` | Single-use, 60-minute, SHA-256 stored; consuming one revokes all sessions. |
+| `auth_lookup_user()`, `auth_register_user()`, `auth_find_refresh_token()`, `auth_find_reset_token()` | The pre-authentication lookups described above. |
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 2 Auth | `sessions` (refresh-token families, device, IP, rotation counter), `login_events`, `mfa_factors`, `recovery_codes`, `password_resets`; `SECURITY DEFINER` `auth_find_user_by_email()` |
 | 3 Companies | `provision_company()` function (creates company + owner membership + system roles atomically), `company_invitations` |
 | 4 HR | `employee_profiles`, `employee_documents`, `emergency_contacts`, `compensation` (encrypted columns), `attendance`, `leave_types`, `leave_requests`, `holidays`, `shifts`, `performance_reviews`, `record_shares` |
 | 5 CRM | `customers`, `contacts`, `addresses`, `leads`, `lead_sources`, `activities` (polymorphic timeline), `notes`, `tags` |

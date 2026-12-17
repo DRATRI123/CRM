@@ -1,4 +1,4 @@
-import { Activity, Palette, type LucideIcon } from "lucide-react";
+import { Activity, Palette, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
 
 import type { MessageKey } from "./i18n";
 
@@ -17,4 +17,24 @@ export const navigation: NavSection[] = [
       { href: "/design", label: "nav.design", icon: Palette, keywords: ["tokens", "colors", "components", "ui"] },
     ],
   },
+  {
+    label: "nav.section.account",
+    items: [
+      { href: "/account", label: "nav.profile", icon: UserRound, keywords: ["profile", "name", "language", "timezone"] },
+      {
+        href: "/account/security",
+        label: "nav.security",
+        icon: ShieldCheck,
+        keywords: ["password", "mfa", "2fa", "two-factor", "sessions", "devices"],
+      },
+    ],
+  },
 ];
+
+/** Longest-prefix match so /account/security does not also highlight /account. */
+export function activeHref(pathname: string): string | undefined {
+  const all = navigation.flatMap((s) => s.items.map((i) => i.href));
+  return all
+    .filter((h) => (h === "/" ? pathname === "/" : pathname === h || pathname.startsWith(`${h}/`)))
+    .sort((a, b) => b.length - a.length)[0];
+}

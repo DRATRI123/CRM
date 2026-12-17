@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use anyhow::Context;
 use crm_api::{AppState, config::Config, db, router, telemetry};
 use tokio::net::TcpListener;
@@ -28,7 +26,7 @@ async fn main() -> anyhow::Result<()> {
     let addr = config.bind_addr;
     tracing::info!(?config, "starting crm-api");
 
-    let app = router(AppState { pool: pool.clone(), config: Arc::new(config) });
+    let app = router(AppState::from_config(pool.clone(), config).await?);
     let listener = TcpListener::bind(addr).await.with_context(|| format!("binding {addr}"))?;
     tracing::info!(%addr, "listening");
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())

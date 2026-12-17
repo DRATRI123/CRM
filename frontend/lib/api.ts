@@ -54,6 +54,10 @@ export type RequestOptions = {
   body?: unknown;
   /** Active company; sent as X-Company-Id. */
   companyId?: string;
+  /** Access token; sent as Authorization: Bearer. */
+  accessToken?: string;
+  /** Add the anti-CSRF header required by cookie-authenticated endpoints. */
+  csrf?: boolean;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 };
@@ -62,6 +66,8 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
   const headers: Record<string, string> = { Accept: "application/json" };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (opts.companyId) headers["X-Company-Id"] = opts.companyId;
+  if (opts.accessToken) headers["Authorization"] = `Bearer ${opts.accessToken}`;
+  if (opts.csrf) headers["X-CSRF-Protection"] = "1";
   const doFetch = opts.fetchImpl ?? fetch;
   let res: Response;
   try {
@@ -77,6 +83,7 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
     throw new ApiError(0, "network", "Cannot reach the server");
   }
   if (!res.ok) throw await parseError(res);
+  if (res.status === 204 || res.status === 202) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -110,3 +117,51 @@ export async function fetchReadiness(signal?: AbortSignal): Promise<HealthStatus
   if (res.status === 200 || res.status === 503) return (await res.json()) as HealthStatus;
   throw await parseError(res);
 }
+
+/* ---- Auth & account ---- */
+
+export type UserProfile = {
+  id: string;
+  email: string;
+  full_name: string;
+  display_name: string | null;
+  phone: string | null;
+  avatar_url: string | null;
+  locale: "en" | "gu" | "hi";
+  timezone: string;
+  mfa_enabled: boolean;
+  is_platform_admin: boolean;
+  created_at: string;
+};
+export type MembershipSummary = {
+  company_id: string;
+  company_name: string;
+  company_slug: string;
+  logo_url: string | null;
+  brand_color: string | null;
+  is_owner: boolean;
+  job_title: string | null;
+};
+export type Me = { user: UserProfile; companies: MembershipSummary[] };
+export type AccessToken = { access_token: string; token_type: "Bearer"; expires_in: number };
+export type LoginResponse =
+  | ({ status: "authenticated"; user: UserProfile } & AccessToken)
+  | { status: "mfa_required"; mfa_token: string; expires_in: number };
+export type SessionInfo = {
+  id: string;
+  user_agent: string | null;
+  ip_address: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  current: boolean;
+};
+export type LoginEvent = {
+  id: string;
+  success: boolean;
+  failure_reason: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  occurred_at: string;
+};
+export type TotpEnrollment = { secret: string; otpauth_url: string; qr_png_base64: string };

@@ -37,6 +37,8 @@ services:
     environment:
       DATABASE_URL: postgres://crm_app:${CRM_APP_PASSWORD}@postgres/crm
       MIGRATION_DATABASE_URL: postgres://crm_owner:${CRM_OWNER_PASSWORD}@postgres/crm
+      JWT_SECRET: ${JWT_SECRET}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY}
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -47,9 +49,14 @@ services:
       DATABASE_URL: postgres://crm_app:${CRM_APP_PASSWORD}@postgres/crm
       CORS_ALLOWED_ORIGINS: http://localhost:3000
       LOG_FORMAT: json
+      JWT_SECRET: ${JWT_SECRET}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY}
+      REDIS_URL: redis://redis:6379
+      PUBLIC_WEB_URL: http://localhost:3000
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
 
   intelligence:
     build: ../services/intelligence

@@ -22,9 +22,9 @@ pub async fn setup() -> Option<TestDb> {
         eprintln!("skipping: TEST_MIGRATION_DATABASE_URL / TEST_DATABASE_URL not set");
         return None;
     };
-    let owner = crm_api::db::connect(&owner_url, 4).await.expect("owner connect");
+    let owner = crm_api::db::connect(&owner_url, 2).await.expect("owner connect");
     crm_api::db::MIGRATOR.run(&owner).await.expect("migrations");
-    let app = crm_api::db::connect(&app_url, 4).await.expect("app connect");
+    let app = crm_api::db::connect(&app_url, 3).await.expect("app connect");
     Some(TestDb { owner, app })
 }
 
@@ -77,4 +77,130 @@ pub async fn branch(db: &TestDb, company: Uuid, code: &str) -> Uuid {
         .await
         .unwrap();
     id
+}
+
+// ---------------------------------------------------------------------------
+// HTTP harness
+// ---------------------------------------------------------------------------
+
+use std::sync::{Arc, Mutex};
+
+use axum::{
+    Router,
+    body::Body,
+    http::{HeaderMap, Method, Request, StatusCode, header},
+};
+use crm_api::{
+    AppState,
+    config::Config,
+    mail::{Mailer, OutgoingMail},
+    rate_limit::RateLimiter,
+    router,
+};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use tower::ServiceExt;
+
+pub struct TestApp {
+    pub router: Router,
+    pub db: TestDb,
+    pub outbox: Arc<Mutex<Vec<OutgoingMail>>>,
+}
+
+pub async fn app() -> Option<TestApp> {
+    let db = setup().await?;
+    // SAFETY: every test sets the same values; nothing reads env concurrently in a conflicting way.
+    unsafe {
+        std::env::set_var("DATABASE_URL", std::env::var("TEST_DATABASE_URL").unwrap());
+        std::env::set_var("APP_ENV", "test");
+        std::env::set_var("JWT_SECRET", "test-jwt-secret-test-jwt-secret-0123456789");
+        std::env::set_var("DATA_ENCRYPTION_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
+    }
+    let config = Config::from_env().unwrap();
+    let outbox = Arc::new(Mutex::new(Vec::new()));
+    let state = AppState {
+        pool: db.app.clone(),
+        config: Arc::new(config),
+        limiter: Arc::new(RateLimiter::memory()),
+        mailer: Arc::new(Mailer::Memory(outbox.clone())),
+    };
+    Some(TestApp { router: router(state), db, outbox })
+}
+
+pub struct Res {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Value,
+}
+
+impl Res {
+    /// Value of the refresh cookie set by this response, if any.
+    pub fn refresh_cookie(&self) -> Option<String> {
+        self.headers.get_all(header::SET_COOKIE).iter().find_map(|v| {
+            let s = v.to_str().ok()?;
+            let rest = s.strip_prefix("crm_rt=")?;
+            let value = rest.split(';').next()?;
+            (!value.is_empty()).then(|| value.to_owned())
+        })
+    }
+}
+
+#[derive(Default, Clone)]
+pub struct Req<'a> {
+    pub bearer: Option<&'a str>,
+    pub cookie: Option<&'a str>,
+    pub csrf: bool,
+    pub company: Option<uuid::Uuid>,
+}
+
+impl TestApp {
+    pub async fn call(&self, method: Method, uri: &str, body: Option<Value>, opts: Req<'_>) -> Res {
+        let mut b = Request::builder().method(method).uri(uri);
+        if let Some(t) = opts.bearer {
+            b = b.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        if let Some(c) = opts.cookie {
+            b = b.header(header::COOKIE, format!("crm_rt={c}"));
+        }
+        if opts.csrf {
+            b = b.header("x-csrf-protection", "1");
+        }
+        if let Some(c) = opts.company {
+            b = b.header("x-company-id", c.to_string());
+        }
+        let req = match body {
+            Some(v) => b.header(header::CONTENT_TYPE, "application/json").body(Body::from(v.to_string())).unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let res = self.router.clone().oneshot(req).await.unwrap();
+        let (parts, body) = res.into_parts();
+        let bytes = body.collect().await.unwrap().to_bytes();
+        Res {
+            status: parts.status,
+            headers: parts.headers,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
+
+    pub async fn get(&self, uri: &str, bearer: &str) -> Res {
+        self.call(Method::GET, uri, None, Req { bearer: Some(bearer), ..Default::default() }).await
+    }
+
+    pub async fn post(&self, uri: &str, body: Value, bearer: Option<&str>) -> Res {
+        self.call(Method::POST, uri, Some(body), Req { bearer, ..Default::default() }).await
+    }
+
+    /// Register a fresh user; returns (email, access token, refresh cookie).
+    pub async fn signup(&self, password: &str) -> (String, String, String) {
+        let email = format!("user-{}@example.test", short());
+        let r = self
+            .post(
+                "/api/v1/auth/register",
+                serde_json::json!({"email": email, "full_name": "Test Person", "password": password}),
+                None,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+        (email, r.body["access_token"].as_str().unwrap().to_owned(), r.refresh_cookie().unwrap())
+    }
 }

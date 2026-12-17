@@ -52,6 +52,32 @@ pub struct Config {
     pub log_format: LogFormat,
     pub request_timeout_secs: u64,
     pub max_body_bytes: usize,
+    pub auth: AuthConfig,
+    /// Redis for rate limiting / jobs. Optional outside production (in-memory fallback).
+    pub redis_url: Option<String>,
+    /// SMTP URL, e.g. `smtps://user:pass@smtp.example.com`. Without it, mail is written to the log (dev only).
+    pub smtp_url: Option<String>,
+    pub mail_from: String,
+    /// Public URL of the web app, used in links sent by email.
+    pub public_web_url: String,
+    /// Trust `X-Forwarded-For` (only when running behind a known reverse proxy).
+    pub trust_proxy: bool,
+}
+
+#[derive(Clone)]
+pub struct AuthConfig {
+    /// HMAC key for access JWTs (>= 32 bytes).
+    pub jwt_secret: Vec<u8>,
+    /// AES-256 key for sensitive columns (TOTP secrets, later salaries/API keys).
+    pub data_key: [u8; 32],
+    pub data_key_id: String,
+    pub access_ttl_secs: i64,
+    pub session_ttl_days: i64,
+    pub allow_signup: bool,
+    pub max_failed_logins: i32,
+    pub lockout_minutes: i64,
+    /// Mark the refresh cookie `Secure` (always true in production).
+    pub secure_cookies: bool,
 }
 
 // Hand-written so connection strings (which contain passwords) never reach logs.
@@ -65,6 +91,10 @@ impl std::fmt::Debug for Config {
             .field("migration_database_url", &self.migration_database_url.as_ref().map(|_| "<redacted>"))
             .field("cors_allowed_origins", &self.cors_allowed_origins)
             .field("log_format", &self.log_format)
+            .field("redis_url", &self.redis_url.as_ref().map(|_| "<redacted>"))
+            .field("smtp_url", &self.smtp_url.as_ref().map(|_| "<redacted>"))
+            .field("public_web_url", &self.public_web_url)
+            .field("allow_signup", &self.auth.allow_signup)
             .finish()
     }
 }
@@ -106,6 +136,12 @@ impl Config {
             log_format,
             request_timeout_secs: parse("REQUEST_TIMEOUT_SECS", 30u64)?,
             max_body_bytes: parse("MAX_BODY_BYTES", 2 * 1024 * 1024usize)?,
+            auth: AuthConfig::from_env(environment)?,
+            redis_url: var("REDIS_URL"),
+            smtp_url: var("SMTP_URL"),
+            mail_from: var("MAIL_FROM").unwrap_or_else(|| "Ledger <no-reply@localhost>".into()),
+            public_web_url: var("PUBLIC_WEB_URL").unwrap_or_else(|| "http://localhost:3000".into()),
+            trust_proxy: parse("TRUST_PROXY", false)?,
         };
         cfg.validate()?;
         Ok(cfg)
@@ -116,6 +152,12 @@ impl Config {
             if self.cors_allowed_origins.iter().any(|o| o == "*" || o.starts_with("http://")) {
                 bail!("CORS_ALLOWED_ORIGINS must list explicit https origins in production");
             }
+            if self.redis_url.is_none() {
+                bail!("REDIS_URL is required in production (rate limiting must be shared across instances)");
+            }
+            if self.smtp_url.is_none() {
+                bail!("SMTP_URL is required in production (password-reset mail)");
+            }
             if self.database_url.contains("crm_owner") {
                 bail!("the API must not run with the migration/owner role in production (it bypasses RLS)");
             }
@@ -124,5 +166,33 @@ impl Config {
             bail!("DATABASE_MAX_CONNECTIONS must be > 0");
         }
         Ok(())
+    }
+}
+
+impl AuthConfig {
+    fn from_env(environment: Environment) -> anyhow::Result<Self> {
+        use base64::Engine;
+        let jwt_secret = var("JWT_SECRET").context("JWT_SECRET is required (>= 32 random bytes)")?.into_bytes();
+        if jwt_secret.len() < 32 {
+            bail!("JWT_SECRET must be at least 32 bytes");
+        }
+        let raw = var("DATA_ENCRYPTION_KEY").context("DATA_ENCRYPTION_KEY is required (base64 of 32 random bytes)")?;
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(raw.trim())
+            .context("DATA_ENCRYPTION_KEY must be base64")?;
+        let data_key: [u8; 32] =
+            decoded.try_into().map_err(|_| anyhow::anyhow!("DATA_ENCRYPTION_KEY must decode to exactly 32 bytes"))?;
+        let production = environment == Environment::Production;
+        Ok(Self {
+            jwt_secret,
+            data_key,
+            data_key_id: var("DATA_ENCRYPTION_KEY_ID").unwrap_or_else(|| "k1".into()),
+            access_ttl_secs: parse("ACCESS_TOKEN_TTL_SECS", 900i64)?,
+            session_ttl_days: parse("SESSION_TTL_DAYS", 30i64)?,
+            allow_signup: parse("ALLOW_SIGNUP", true)?,
+            max_failed_logins: parse("MAX_FAILED_LOGINS", 5i32)?,
+            lockout_minutes: parse("LOCKOUT_MINUTES", 15i64)?,
+            secure_cookies: production || parse("SECURE_COOKIES", false)?,
+        })
     }
 }

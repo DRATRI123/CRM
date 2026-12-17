@@ -2,7 +2,7 @@
 name = "crm-api"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 publish = false
 description = "Multi-company CRM & business platform — core API (modular monolith)"
 
@@ -32,10 +32,21 @@ http = "1"
 hmac = "0.12"
 sha2 = "0.10"
 hex = "0.4"
+argon2 = "0.5"
+jsonwebtoken = "9"
+rand = "0.8"
+aes-gcm = "0.10"
+base64 = "0.22"
+totp-rs = { version = "5", features = ["qr", "otpauth", "gen_secret"] }
+axum-extra = { version = "0.10", features = ["cookie", "typed-header"] }
+redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls-tls", "hostname"] }
+time = "0.3"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+totp-rs = "5"
 
 [profile.release]
 lto = "thin"
