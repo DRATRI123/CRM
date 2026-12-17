@@ -1,5 +1,6 @@
 import {
   Activity,
+  Zap,
   Blocks,
   CalendarRange,
   CheckSquare,
@@ -104,6 +105,7 @@ export const navigation: NavSection[] = [
     label: "nav.section.custom",
     items: [
       { href: "/modules", label: "nav.modules", icon: Blocks, keywords: ["modules", "custom", "no-code", "builder", "fields", "forms", "records"], permission: "custom.records.view" },
+      { href: "/automation", label: "nav.automation", icon: Zap, keywords: ["automation", "workflow", "trigger", "rules", "follow up", "round robin", "email"], permission: "automation.workflows.view" },
     ],
   },
   {
@@ -156,6 +158,8 @@ const DETAIL_PARENTS: Record<string, string> = {
   "/modules/records": "/modules",
   "/modules/record": "/modules",
   "/modules/build": "/modules",
+  "/automation/workflow": "/automation",
+  "/automation/run": "/automation",
 };
 
 /** Longest-prefix match so /account/security does not also highlight /account. */

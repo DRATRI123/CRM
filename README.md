@@ -38,7 +38,7 @@ cd backend
 export JWT_SECRET=$(openssl rand -hex 32) DATA_ENCRYPTION_KEY=$(openssl rand -base64 32)
 DATABASE_URL=postgres://crm_app:crm_app@localhost/crm \
 MIGRATION_DATABASE_URL=postgres://crm_owner:crm_owner@localhost/crm cargo run -- migrate
-DATABASE_URL=postgres://crm_app:crm_app@localhost/crm cargo run
+DATABASE_URL=postgres://crm_app:crm_app@localhost/crm cargo run   # API + workflow worker
 
 # 3. Intelligence service
 cd services/intelligence
@@ -77,6 +77,7 @@ cd frontend && npm test && npm run build
 | `DATA_ENCRYPTION_KEY` / `DATA_ENCRYPTION_KEY_ID` | api | required, base64 of 32 bytes — AES-256-GCM for MFA secrets / `k1` |
 | `REDIS_URL` | api | optional in dev (in-memory rate limits); required in production |
 | `SMTP_URL`, `MAIL_FROM` | api | unset → emails are logged (dev); required in production |
+| `WORKFLOW_WORKER` | api | on — `serve` also runs the workflow worker; set `off` and run `crm-api worker` (any number) to scale it separately |
 | `PUBLIC_WEB_URL` | api | `http://localhost:3000` — base for links in emails |
 | `ACCESS_TOKEN_TTL_SECS`, `SESSION_TTL_DAYS` | api | `900`, `30` |
 | `MAX_FAILED_LOGINS`, `LOCKOUT_MINUTES` | api | `5`, `15` |

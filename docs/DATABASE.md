@@ -149,11 +149,23 @@ Visibility: records follow `custom.records.view` scope on the owner placement, p
 
 Lists (`/leads`, `/customers`, `/tasks`, `/opportunities` and the board) accept `custom` — a JSON list of conditions on custom fields. Single-record responses carry `custom_refs`, labels of the people, customers and records the values link to.
 
+## Implemented (Phase 8a — workflow automation)
+
+| Object | Purpose |
+|---|---|
+| `workflows` | Name, description, the draft `definition` (`{trigger, conditions, steps}`, validated by the API), the published version number, the trigger entity/event copied from it for fast matching, `is_active` (only when published). Runs use the access of the person who last changed the workflow (`updated_by`, else `created_by`). Soft-deleted. |
+| `workflow_versions` | Immutable published definitions numbered per workflow. Runs pin the version they started on. |
+| `workflow_runs` | One execution: event, record type and id, a snapshot of the record when queued, `status` (queued → running → succeeded/failed; waiting and retrying park it until `next_attempt_at`; cancelled), `next_step`, `attempts`, `locked_until` lease, `last_error`. Inserted by record handlers inside the transaction that changes the record. |
+| `workflow_step_logs` | Append-only (`crm_app` may only SELECT and INSERT): step index and type, attempt, status (succeeded, failed, skipped, waiting), message, output, duration. |
+| `app_claim_workflow_runs(limit, lease)` | SECURITY DEFINER: the only cross-tenant read. Claims due runs with `FOR UPDATE SKIP LOCKED`, leases them, reclaims runs whose worker died, and returns id, company and run-as user. Every step then runs in a normal tenant-scoped transaction under RLS with that user's permissions-loaded context. |
+
+Permissions: `automation.workflows.view` (admins, managers) and `automation.workflows.manage` (admins).
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 8 Automation | `workflows`, `workflow_versions`, `workflow_executions`, `workflow_step_logs`, `approval_definitions`, `approval_requests`, `approval_steps` |
+| 8b Approvals | `approval_definitions`, `approval_requests`, `approval_steps` |
 | 9–11 | `dashboards`, `dashboard_widgets`, `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
 
 ## Retention

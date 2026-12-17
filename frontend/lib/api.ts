@@ -1089,3 +1089,74 @@ export type SavedView = {
   can_edit: boolean;
 };
 export type ViewList = { data: SavedView[]; can_share: boolean };
+
+// ---------------------------------------------------------------------------
+// Workflow automation (Phase 8a)
+// ---------------------------------------------------------------------------
+export type StepType = "create_task" | "set_fields" | "assign_owner" | "add_note" | "send_email" | "wait" | "check";
+export type WorkflowTrigger = { entity: EntityKey; event: string; field?: string };
+export type WorkflowConditions = { mode: "all" | "any"; rules: Condition[] };
+export type WorkflowStep = { id: string; type: StepType; config: Record<string, unknown> };
+export type WorkflowDefinition = { trigger: WorkflowTrigger; conditions: WorkflowConditions; steps: WorkflowStep[] };
+export type WorkflowCatalog = {
+  entities: { entity: EntityKey; events: string[]; settable: string[] }[];
+  step_types: StepType[];
+};
+export type Workflow = {
+  id: string;
+  name: string;
+  description: string | null;
+  definition: WorkflowDefinition;
+  published_version: number | null;
+  is_active: boolean;
+  has_draft_changes: boolean;
+  runs_total: number;
+  runs_failed: number;
+  last_run_at: string | null;
+  runs_as: string | null;
+  updated_at: string;
+  version: number;
+};
+export type WorkflowList = { data: Workflow[]; can_manage: boolean; catalog: WorkflowCatalog };
+export type WorkflowVersionInfo = { number: number; published_by: string | null; published_at: string };
+export type WorkflowDetail = Workflow & {
+  published: WorkflowDefinition | null;
+  versions: WorkflowVersionInfo[];
+  can_manage: boolean;
+  catalog: WorkflowCatalog;
+};
+export type RunStatus = "queued" | "running" | "waiting" | "retrying" | "succeeded" | "failed" | "cancelled";
+export type WorkflowRun = {
+  id: string;
+  workflow_id: string;
+  workflow_name: string;
+  version: number;
+  event: string;
+  record_type: EntityKey;
+  record_id: string;
+  record_label: string | null;
+  status: RunStatus;
+  next_step: number;
+  step_count: number;
+  attempts: number;
+  next_attempt_at: string;
+  last_error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+};
+export type WorkflowRunPage = { data: WorkflowRun[]; total: number; page: number; per_page: number };
+export type StepLogStatus = "succeeded" | "failed" | "skipped" | "waiting";
+export type StepLog = {
+  id: string;
+  step_index: number;
+  step_type: StepType;
+  attempt: number;
+  status: StepLogStatus;
+  message: string;
+  output: Record<string, unknown>;
+  duration_ms: number;
+  created_at: string;
+};
+export type WorkflowRunDetail = WorkflowRun & { steps: WorkflowStep[]; logs: StepLog[]; payload: Record<string, unknown>; can_manage: boolean };
+export type TestRunResult = { run_id: string; conditions_met: boolean };
