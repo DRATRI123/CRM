@@ -40,6 +40,9 @@ describe("activeHref", () => {
     expect(activeHref("/work/project")).toBe("/work/projects");
     expect(activeHref("/work")).toBe("/work");
     expect(activeHref("/work/time")).toBe("/work/time");
+    expect(activeHref("/modules/record")).toBe("/modules");
+    expect(activeHref("/modules/build")).toBe("/modules");
+    expect(activeHref("/modules/records")).toBe("/modules");
   });
 });
 

@@ -18,6 +18,7 @@ pub mod company;
 pub mod config;
 pub mod crm;
 pub mod crypto;
+pub mod custom;
 pub mod db;
 pub mod error;
 pub mod hr;

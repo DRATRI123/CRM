@@ -129,11 +129,22 @@ All auth tables are **per-user** (no `company_id`) and protected by an `own_rows
 
 Visibility: a task is visible when the role's `work.tasks.view` scope covers its assignee placement, or the caller created it, or is a member of its project. Everyone's time requires `work.time.view`; without it a timesheet lists the caller's own entries only.
 
+## Implemented (Phase 7a — no-code modules)
+
+| Object | Purpose |
+|---|---|
+| `custom_modules` | Admin-defined module: key (`^[a-z][a-z0-9_]{1,39}$`, unique among live modules), singular/plural names, icon, colour, record number prefix (unique) and `next_number` (ignored by the version trigger), title field, form `layout` (jsonb sections `{title, columns 1|2, fields[]}`, validated by the app), on/off, soft delete (also soft-deletes its records). |
+| `custom_fields` | Typed field of a module: key (unique within the module), label, one of 16 types (text, long text, number, money, percent, date, date & time, yes/no, choice, choices, email, phone, web link, person, link to a customer or module record, formula), required, unique (not for yes/no, choices, formula, long text), help text, `options` jsonb (choices, decimals, currency, min/max, length, formula, link target, `visible_if` condition), position, archive time. |
+| `custom_records` | Numbered record (`HB-0007`) with `data` jsonb keyed by field key (GIN-indexed), a derived `title`, owner placement, creator / last editor, soft delete. Every write is checked field by field; formulas and hidden conditional values are computed on the server; unique values are serialised with an advisory lock. |
+| `custom_views` | Saved list views: columns, filters, sort and conditional formatting (jsonb, validated against the module's fields), private to the owner or shared with the company (`custom.views.share`). |
+
+Visibility: records follow `custom.records.view` scope on the owner placement, plus the records a person created. Formulas are a small safe expression language (`+ − × ÷`, `round`, `min`, `max`, `abs`, `days(from, to)`) parsed identically in Rust and TypeScript; references must be number or date fields and cycles are refused.
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 7 Customisation | `custom_field_definitions`, `custom_modules`, `custom_records`, `form_definitions`, `saved_views` |
+| 7b Customisation | Custom fields on built-in records (leads, customers, opportunities, tasks) reusing `custom_fields` definitions |
 | 8 Automation | `workflows`, `workflow_versions`, `workflow_executions`, `workflow_step_logs`, `approval_definitions`, `approval_requests`, `approval_steps` |
 | 9–11 | `dashboards`, `dashboard_widgets`, `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
 

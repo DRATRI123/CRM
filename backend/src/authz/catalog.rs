@@ -152,6 +152,12 @@ permissions! {
     WORK_TASKS_DELETE          = ("work",    "tasks",       delete,    "Delete tasks", true),
     WORK_TASKS_ASSIGN          = ("work",    "tasks",       assign,    "Assign tasks to other people", false),
     WORK_TIME_VIEW             = ("work",    "time",        view,      "View time logged by other people", false),
+    CUSTOM_MODULES_MANAGE      = ("custom",  "modules",     manage,    "Build modules: fields, forms and settings", true),
+    CUSTOM_RECORDS_VIEW        = ("custom",  "records",     view,      "View records in custom modules", false),
+    CUSTOM_RECORDS_CREATE      = ("custom",  "records",     create,    "Create records in custom modules", false),
+    CUSTOM_RECORDS_EDIT        = ("custom",  "records",     edit,      "Edit records in custom modules", false),
+    CUSTOM_RECORDS_DELETE      = ("custom",  "records",     delete,    "Delete records in custom modules", true),
+    CUSTOM_VIEWS_SHARE         = ("custom",  "views",       share,     "Share saved views with everyone in the company", false),
 }
 
 /// Look up a permission by its key.

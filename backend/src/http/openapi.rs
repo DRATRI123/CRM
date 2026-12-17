@@ -12,6 +12,10 @@ use super::{health, meta};
 use crate::auth::{account, mfa, routes as auth_routes, session};
 use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
 use crate::crm::{self as crm_mod, activities, customers, leads, segments, sources};
+use crate::custom::{
+    self as custom_mod, fields as custom_fields, modules as custom_modules, records as custom_records,
+    views as custom_views,
+};
 use crate::hr::{attendance, compensation, holidays, leave, profiles as hr_profiles, shifts};
 use crate::sales::{self as sales_mod, lines as sales_lines, opportunities, orders, pipelines, quotations, targets};
 use crate::work::{self as work_mod, projects as work_projects, tasks as work_tasks, time as work_time};
@@ -86,6 +90,11 @@ impl Modify for BearerAuth {
         work_tasks::delete_checklist_item, work_tasks::add_comment, work_tasks::delete_comment,
         work_time::current, work_time::start, work_time::stop, work_time::create, work_time::update,
         work_time::delete, work_time::list,
+        custom_modules::list, custom_modules::get, custom_modules::create, custom_modules::update,
+        custom_modules::delete, custom_fields::create, custom_fields::update, custom_fields::archive,
+        custom_fields::restore, custom_fields::delete, custom_fields::reorder, custom_records::list,
+        custom_records::get, custom_records::create, custom_records::update, custom_records::delete,
+        custom_views::list, custom_views::create, custom_views::update, custom_views::delete,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -139,6 +148,14 @@ impl Modify for BearerAuth {
         work_tasks::UpdateChecklistItem, work_tasks::NewComment,
         work_time::TimeEntry, work_time::StartTimer, work_time::CreateTimeEntry, work_time::UpdateTimeEntry,
         work_time::TimeSheet,
+        custom_mod::Choice, custom_mod::Condition, custom_mod::FieldOptions, custom_mod::Field, custom_mod::Module,
+        custom_mod::LayoutSection, custom_modules::ModuleList, custom_modules::ModuleDetail,
+        custom_modules::CreateModule, custom_modules::UpdateModule, custom_fields::CreateField,
+        custom_fields::UpdateField, custom_fields::ReorderFields, custom_records::Record, custom_records::RecordPage,
+        custom_records::RefLabel, custom_records::RecordDetail, custom_records::RelatedGroup,
+        custom_records::RelatedItem, custom_records::CreateRecord, custom_records::UpdateRecord,
+        custom_views::View, custom_views::ViewList, custom_views::ViewInput, custom_views::UpdateView,
+        custom_views::ViewConfig, custom_views::SortSpec, custom_views::FormatRule,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),
@@ -151,6 +168,7 @@ impl Modify for BearerAuth {
         (name = "crm", description = "Leads, customers, contacts, addresses, the activity timeline and segments"),
         (name = "sales", description = "Pipelines, opportunities, quotations, sales orders and targets"),
         (name = "work", description = "Projects, milestones, tasks, dependencies, checklists, comments and time tracking"),
+        (name = "custom", description = "No-code modules: fields, forms, records and saved views"),
     )
 )]
 pub struct ApiDoc;

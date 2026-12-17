@@ -1,5 +1,6 @@
 import {
   Activity,
+  Blocks,
   CalendarRange,
   CheckSquare,
   FolderKanban,
@@ -100,6 +101,12 @@ export const navigation: NavSection[] = [
     ],
   },
   {
+    label: "nav.section.custom",
+    items: [
+      { href: "/modules", label: "nav.modules", icon: Blocks, keywords: ["modules", "custom", "no-code", "builder", "fields", "forms", "records"], permission: "custom.records.view" },
+    ],
+  },
+  {
     label: "nav.section.hr",
     items: [
       { href: "/hr/employee", label: "nav.myProfile", icon: IdCard, keywords: ["employee", "profile", "emergency", "salary", "payslip"] },
@@ -146,6 +153,9 @@ const DETAIL_PARENTS: Record<string, string> = {
   "/sales/order": "/sales/orders",
   "/work/project": "/work/projects",
   "/work/task": "/work/tasks",
+  "/modules/records": "/modules",
+  "/modules/record": "/modules",
+  "/modules/build": "/modules",
 };
 
 /** Longest-prefix match so /account/security does not also highlight /account. */

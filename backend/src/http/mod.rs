@@ -22,7 +22,7 @@ use tower_http::{
 };
 
 use crate::{
-    auth, company, config::Config, crm, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter, sales, work,
+    auth, company, config::Config, crm, custom, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter, sales, work,
 };
 
 /// Shared state handed to every handler.
@@ -179,7 +179,24 @@ pub fn router(state: AppState) -> Router {
         .route("/timer", get(work::time::current))
         .route("/timer/stop", post(work::time::stop))
         .route("/time-entries", get(work::time::list).post(work::time::create))
-        .route("/time-entries/{id}", patch(work::time::update).delete(work::time::delete));
+        .route("/time-entries/{id}", patch(work::time::update).delete(work::time::delete))
+        .route("/custom/modules", get(custom::modules::list).post(custom::modules::create))
+        .route(
+            "/custom/modules/{key}",
+            get(custom::modules::get).patch(custom::modules::update).delete(custom::modules::delete),
+        )
+        .route("/custom/modules/{key}/fields", post(custom::fields::create))
+        .route("/custom/modules/{key}/fields/reorder", post(custom::fields::reorder))
+        .route("/custom/fields/{id}", patch(custom::fields::update).delete(custom::fields::delete))
+        .route("/custom/fields/{id}/archive", post(custom::fields::archive))
+        .route("/custom/fields/{id}/restore", post(custom::fields::restore))
+        .route("/custom/modules/{key}/records", get(custom::records::list).post(custom::records::create))
+        .route(
+            "/custom/records/{id}",
+            get(custom::records::get).patch(custom::records::update).delete(custom::records::delete),
+        )
+        .route("/custom/modules/{key}/views", get(custom::views::list).post(custom::views::create))
+        .route("/custom/views/{id}", patch(custom::views::update).delete(custom::views::delete));
 
     Router::new()
         .route("/health/live", get(health::live))

@@ -395,6 +395,9 @@ async fn nobody_assigns_more_than_they_hold() {
         "work.tasks.view",
         "work.tasks.create",
         "work.tasks.edit",
+        "custom.records.view",
+        "custom.records.create",
+        "custom.records.edit",
     ] {
         sqlx::query(
             "INSERT INTO role_permissions (company_id, role_id, permission_key, scope) VALUES ($1, $2, $3, 'company')",

@@ -944,3 +944,126 @@ export type WorkSummary = {
   upcoming: UpcomingTask[];
   running_timer: TimeEntry | null;
 };
+
+// ---------------------------------------------------------------------------
+// No-code modules (Phase 7a)
+// ---------------------------------------------------------------------------
+export type FieldType =
+  | "text"
+  | "textarea"
+  | "number"
+  | "currency"
+  | "percent"
+  | "date"
+  | "datetime"
+  | "boolean"
+  | "select"
+  | "multi_select"
+  | "email"
+  | "phone"
+  | "url"
+  | "user"
+  | "relation"
+  | "formula";
+export type ConditionOp = "eq" | "neq" | "contains" | "not_contains" | "gt" | "gte" | "lt" | "lte" | "empty" | "not_empty" | "in";
+export type Condition = { field: string; op: ConditionOp; value?: unknown };
+export type Choice = { value: string; label: string; color?: string };
+export type FieldOptions = {
+  choices?: Choice[];
+  decimals?: number;
+  currency?: string;
+  min?: number;
+  max?: number;
+  max_length?: number;
+  formula?: string;
+  target?: "customer" | "module";
+  module_id?: string;
+  visible_if?: Condition;
+};
+export type CustomField = {
+  id: string;
+  module_id: string;
+  key: string;
+  label: string;
+  field_type: FieldType;
+  required: boolean;
+  is_unique: boolean;
+  help_text: string | null;
+  options: FieldOptions;
+  position: number;
+  archived_at: string | null;
+  version: number;
+};
+export type LayoutSection = { title: string | null; columns: 1 | 2; fields: string[] };
+export type CustomModule = {
+  id: string;
+  key: string;
+  name: string;
+  plural_name: string;
+  description: string | null;
+  icon: string;
+  color: string;
+  number_prefix: string;
+  title_field_key: string | null;
+  layout: LayoutSection[];
+  is_active: boolean;
+  field_count: number;
+  record_count: number;
+  created_at: string;
+  updated_at: string;
+  version: number;
+};
+export type ModuleList = { data: CustomModule[]; can_manage: boolean };
+export type ModuleDetail = CustomModule & { fields: CustomField[]; can_manage: boolean; can_create: boolean };
+export type RecordData = Record<string, unknown>;
+export type CustomRecord = {
+  id: string;
+  module_id: string;
+  number: number;
+  key: string;
+  title: string;
+  data: RecordData;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  branch_id: string | null;
+  department_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  can_edit: boolean;
+  can_delete: boolean;
+};
+export type RefLabel = { kind: "user" | "customer" | "record"; label: string; sub?: string; module_key?: string };
+export type RecordPage = Paged<CustomRecord> & { refs: Record<string, RefLabel>; can_create: boolean };
+export type RelatedGroup = {
+  module_key: string;
+  module_name: string;
+  field_key: string;
+  field_label: string;
+  total: number;
+  items: { id: string; key: string; title: string }[];
+};
+export type RecordDetail = { record: CustomRecord; module: ModuleDetail; refs: Record<string, RefLabel>; related: RelatedGroup[] };
+export type FormatTone = "green" | "amber" | "red" | "blue" | "gray";
+export type FormatRule = Condition & { tone: FormatTone; whole_row: boolean };
+export type ViewConfig = {
+  columns: string[];
+  filters: Condition[];
+  sort: { field: string; dir: "asc" | "desc" } | null;
+  formatting: FormatRule[];
+};
+export type SavedView = {
+  id: string;
+  module_id: string;
+  name: string;
+  owner_user_id: string;
+  owner_name: string;
+  is_shared: boolean;
+  config: ViewConfig;
+  position: number;
+  updated_at: string;
+  version: number;
+  can_edit: boolean;
+};
+export type ViewList = { data: SavedView[]; can_share: boolean };
