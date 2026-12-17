@@ -158,6 +158,8 @@ permissions! {
     CUSTOM_RECORDS_EDIT        = ("custom",  "records",     edit,      "Edit records in custom modules", false),
     CUSTOM_RECORDS_DELETE      = ("custom",  "records",     delete,    "Delete records in custom modules", true),
     CUSTOM_VIEWS_SHARE         = ("custom",  "views",       share,     "Share saved views with everyone in the company", false),
+    AUTOMATION_WORKFLOWS_VIEW  = ("automation", "workflows", view,    "See workflows and their run history", false),
+    AUTOMATION_WORKFLOWS_MANAGE = ("automation", "workflows", manage, "Build, publish, pause and retry workflows", true),
 }
 
 /// Look up a permission by its key.

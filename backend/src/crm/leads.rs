@@ -29,6 +29,7 @@ use crate::{
             CRM_LEADS_EDIT, CRM_LEADS_VIEW,
         },
     },
+    automation,
     company::{CompanyCtx, clean_address, clean_email, clean_optional, clean_required, diff, nullable, stale},
     error::{AppError, AppResult},
     http::client::ClientMeta,
@@ -343,6 +344,7 @@ pub async fn create(
         log_event(&mut ctx, Parent::Lead(id), "assigned", "Lead assigned", json!({ "to": owner })).await?;
     }
     rescore(&mut ctx, id).await?;
+    automation::emit(&mut ctx, "lead", "created", id, &[]).await?;
     ctx.audit(&meta, "crm.lead.created", "lead", id, json!({ "full_name": full_name, "owner_user_id": owner })).await?;
     let l = load(&mut ctx, id).await?;
     ctx.commit().await?;
@@ -531,6 +533,8 @@ pub async fn update(
         .await?;
     }
     rescore(&mut ctx, id).await?;
+    let extra: &[&str] = if changes.contains_key("status") { &["status_changed"] } else { &[] };
+    automation::emit_update(&mut ctx, "lead", id, &changes, extra).await?;
     ctx.audit(&meta, "crm.lead.updated", "lead", id, Value::Object(changes)).await?;
     let l = load(&mut ctx, id).await?;
     ctx.commit().await?;
@@ -595,6 +599,9 @@ pub async fn assign(
     };
     log_event(&mut ctx, Parent::Lead(id), event, body, json!({ "from": cur.owner_user_id, "to": req.owner_user_id }))
         .await?;
+    if req.owner_user_id.is_some() {
+        automation::emit(&mut ctx, "lead", "assigned", id, &["owner_user_id".into()]).await?;
+    }
     ctx.audit(
         &meta,
         "crm.lead.assigned",
@@ -804,6 +811,7 @@ pub async fn convert(
     )
     .await?;
     rescore(&mut ctx, id).await?;
+    automation::emit(&mut ctx, "lead", "converted", id, &[]).await?;
     ctx.audit(&meta, "crm.lead.converted", "lead", id, json!({ "customer_id": customer_id, "new_customer": created }))
         .await?;
     ctx.commit().await?;

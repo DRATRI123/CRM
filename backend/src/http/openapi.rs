@@ -10,6 +10,7 @@ use crate::{
 
 use super::{health, meta};
 use crate::auth::{account, mfa, routes as auth_routes, session};
+use crate::automation::{self, runs as wf_runs, workflows as wf};
 use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
 use crate::crm::{self as crm_mod, activities, customers, leads, segments, sources};
 use crate::custom::{
@@ -96,6 +97,8 @@ impl Modify for BearerAuth {
         custom_records::get, custom_records::create, custom_records::update, custom_records::delete,
         custom_views::list, custom_views::create, custom_views::update, custom_views::delete,
         custom_entity::fields,
+        wf::list, wf::get, wf::create, wf::update, wf::publish, wf::activate, wf::delete, wf::test, wf::runs,
+        wf_runs::get, wf_runs::retry, wf_runs::cancel,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -158,6 +161,10 @@ impl Modify for BearerAuth {
         custom_views::View, custom_views::ViewList, custom_views::ViewInput, custom_views::UpdateView,
         custom_views::ViewConfig, custom_views::SortSpec, custom_views::FormatRule,
         custom_entity::EntityFields, custom_entity::EntitySummary,
+        automation::Definition, automation::Trigger, automation::Conditions, automation::Step,
+        wf::Workflow, wf::WorkflowList, wf::WorkflowDetail, wf::VersionInfo, wf::Catalog, wf::EntityCatalog,
+        wf::CreateWorkflow, wf::UpdateWorkflow, wf::VersionRef, wf::SetActive, wf::TestRun, wf::TestResult,
+        wf::Run, wf::RunPage, wf_runs::RunDetail, wf_runs::StepLog,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),
@@ -171,6 +178,7 @@ impl Modify for BearerAuth {
         (name = "sales", description = "Pipelines, opportunities, quotations, sales orders and targets"),
         (name = "work", description = "Projects, milestones, tasks, dependencies, checklists, comments and time tracking"),
         (name = "custom", description = "No-code modules: fields, forms, records and saved views"),
+        (name = "automation", description = "Workflows: triggers, conditions, steps, versions and run logs"),
     )
 )]
 pub struct ApiDoc;

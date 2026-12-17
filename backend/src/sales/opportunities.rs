@@ -27,6 +27,7 @@ use crate::{
             SALES_OPPORTUNITIES_DELETE, SALES_OPPORTUNITIES_EDIT, SALES_OPPORTUNITIES_VIEW,
         },
     },
+    automation,
     company::{CompanyCtx, clean_optional, clean_required, diff, nullable, stale},
     crm::{
         Parent, clean_money, currency_or_default, customer_attrs, lead_attrs, like_pattern, log_event, owner_placement,
@@ -489,6 +490,7 @@ pub async fn create(
     .fetch_one(ctx.tx.conn())
     .await?;
     log_event(&mut ctx, Parent::Opportunity(id), "created", "Opportunity created", json!({})).await?;
+    automation::emit(&mut ctx, "opportunity", "created", id, &[]).await?;
     ctx.audit(&meta, "sales.opportunity.created", "opportunity", id, json!({ "title": title, "amount": amount }))
         .await?;
     let o = load(&mut ctx, id).await?;
@@ -628,6 +630,7 @@ pub async fn update(
         )
         .await?;
     }
+    automation::emit_update(&mut ctx, "opportunity", id, &changes, &[]).await?;
     ctx.audit(&meta, "sales.opportunity.updated", "opportunity", id, Value::Object(changes)).await?;
     let o = load(&mut ctx, id).await?;
     ctx.commit().await?;
@@ -735,6 +738,11 @@ pub async fn move_card(
                     "to_stage_id": req.stage_id, "reason": lost_reason }),
         )
         .await?;
+        let stage = ["stage".to_owned()];
+        automation::emit(&mut ctx, "opportunity", "stage_changed", id, &stage).await?;
+        if (kind == "won" || kind == "lost") && cur.status != kind {
+            automation::emit(&mut ctx, "opportunity", &kind, id, &stage).await?;
+        }
         ctx.audit(
             &meta,
             "sales.opportunity.moved",
@@ -850,6 +858,9 @@ pub async fn assign(
         json!({ "from": cur.owner_user_id, "to": req.owner_user_id }),
     )
     .await?;
+    if req.owner_user_id.is_some() {
+        automation::emit(&mut ctx, "opportunity", "assigned", id, &["owner_user_id".into()]).await?;
+    }
     ctx.audit(
         &meta,
         "sales.opportunity.assigned",
@@ -909,6 +920,9 @@ pub async fn mark_won(ctx: &mut CompanyCtx, id: Uuid, why: &str) -> AppResult<bo
     .execute(ctx.tx.conn())
     .await?;
     log_event(ctx, Parent::Opportunity(id), "won", why, json!({ "from": from })).await?;
+    let stage = ["stage".to_owned(), "status".to_owned()];
+    automation::emit(ctx, "opportunity", "stage_changed", id, &stage).await?;
+    automation::emit(ctx, "opportunity", "won", id, &stage).await?;
     Ok(true)
 }
 

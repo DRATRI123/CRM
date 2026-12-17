@@ -24,6 +24,7 @@ use crate::{
         RecordAttrs,
         catalog::{WORK_TASKS_ASSIGN, WORK_TASKS_CREATE, WORK_TASKS_DELETE, WORK_TASKS_EDIT, WORK_TASKS_VIEW},
     },
+    automation,
     company::{CompanyCtx, clean_optional, clean_required, diff, nullable, stale},
     crm::{like_pattern, owner_placement},
     error::{AppError, AppResult},
@@ -696,6 +697,7 @@ pub async fn create(
     .bind(&custom)
     .fetch_one(ctx.tx.conn())
     .await?;
+    automation::emit(&mut ctx, "task", "created", id, &[]).await?;
     ctx.audit(&meta, "work.task.created", "task", id, json!({ "title": title, "project_id": req.project_id })).await?;
     let t = load(&mut ctx, id).await?;
     let d = detail(&mut ctx, t).await?;
@@ -907,6 +909,8 @@ pub async fn update(
             let saved = load(&mut ctx, id).await?;
             next_task_id = spawn_next(&mut ctx, &saved).await?;
         }
+        let extra: &[&str] = if finishing { &["completed"] } else { &[] };
+        automation::emit_update(&mut ctx, "task", id, &changes, extra).await?;
         ctx.audit(&meta, "work.task.updated", "task", id, Value::Object(changes)).await?;
     }
     let t = load(&mut ctx, id).await?;
@@ -977,6 +981,10 @@ pub async fn move_card(
             let saved = load(&mut ctx, id).await?;
             next_task_id = spawn_next(&mut ctx, &saved).await?;
         }
+        let mut changes = serde_json::Map::new();
+        changes.insert("status".into(), json!({ "from": cur.status, "to": req.status }));
+        let extra: &[&str] = if finishing { &["completed"] } else { &[] };
+        automation::emit_update(&mut ctx, "task", id, &changes, extra).await?;
         ctx.audit(&meta, "work.task.moved", "task", id, json!({ "from": cur.status, "to": req.status })).await?;
     }
     let task = load(&mut ctx, id).await?;
@@ -1101,6 +1109,9 @@ pub async fn assign(
     .rows_affected();
     if n == 0 {
         return Err(stale());
+    }
+    if req.assignee_user_id.is_some() {
+        automation::emit(&mut ctx, "task", "assigned", id, &["owner_user_id".into()]).await?;
     }
     ctx.audit(
         &meta,

@@ -22,7 +22,8 @@ use tower_http::{
 };
 
 use crate::{
-    auth, company, config::Config, crm, custom, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter, sales, work,
+    auth, automation, company, config::Config, crm, custom, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter,
+    sales, work,
 };
 
 /// Shared state handed to every handler.
@@ -197,7 +198,19 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/custom/modules/{key}/views", get(custom::views::list).post(custom::views::create))
         .route("/custom/entities/{entity}", get(custom::entity::fields))
-        .route("/custom/views/{id}", patch(custom::views::update).delete(custom::views::delete));
+        .route("/custom/views/{id}", patch(custom::views::update).delete(custom::views::delete))
+        .route("/workflows", get(automation::workflows::list).post(automation::workflows::create))
+        .route(
+            "/workflows/{id}",
+            get(automation::workflows::get).patch(automation::workflows::update).delete(automation::workflows::delete),
+        )
+        .route("/workflows/{id}/publish", post(automation::workflows::publish))
+        .route("/workflows/{id}/activate", post(automation::workflows::activate))
+        .route("/workflows/{id}/test", post(automation::workflows::test))
+        .route("/workflows/{id}/runs", get(automation::workflows::runs))
+        .route("/workflow-runs/{id}", get(automation::runs::get))
+        .route("/workflow-runs/{id}/retry", post(automation::runs::retry))
+        .route("/workflow-runs/{id}/cancel", post(automation::runs::cancel));
 
     Router::new()
         .route("/health/live", get(health::live))

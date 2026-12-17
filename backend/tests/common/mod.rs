@@ -105,6 +105,7 @@ pub struct TestApp {
     pub router: Router,
     pub db: TestDb,
     pub outbox: Arc<Mutex<Vec<OutgoingMail>>>,
+    pub state: AppState,
 }
 
 pub async fn app() -> Option<TestApp> {
@@ -124,7 +125,7 @@ pub async fn app() -> Option<TestApp> {
         limiter: Arc::new(RateLimiter::memory()),
         mailer: Arc::new(Mailer::Memory(outbox.clone())),
     };
-    Some(TestApp { router: router(state), db, outbox })
+    Some(TestApp { router: router(state.clone()), db, outbox, state })
 }
 
 pub struct Res {

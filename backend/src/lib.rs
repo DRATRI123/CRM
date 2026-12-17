@@ -14,6 +14,7 @@
 pub mod audit;
 pub mod auth;
 pub mod authz;
+pub mod automation;
 pub mod company;
 pub mod config;
 pub mod crm;

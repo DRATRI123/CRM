@@ -27,6 +27,7 @@ use crate::{
             CRM_CUSTOMERS_ASSIGN, CRM_CUSTOMERS_CREATE, CRM_CUSTOMERS_DELETE, CRM_CUSTOMERS_EDIT, CRM_CUSTOMERS_VIEW,
         },
     },
+    automation,
     company::{CompanyCtx, clean_address, clean_email, clean_optional, clean_required, diff, nullable, stale},
     error::{AppError, AppResult},
     http::client::ClientMeta,
@@ -435,6 +436,7 @@ pub async fn create(
         .await?;
     }
     log_event(&mut ctx, Parent::Customer(id), "created", "Customer created", json!({})).await?;
+    automation::emit(&mut ctx, "customer", "created", id, &[]).await?;
     ctx.audit(&meta, "crm.customer.created", "customer", id, json!({ "display_name": display_name, "kind": req.kind }))
         .await?;
     let d = detail(&mut ctx, id).await?;
@@ -579,6 +581,7 @@ pub async fn update(
             )
             .await?;
         }
+        automation::emit_update(&mut ctx, "customer", id, &changes, &[]).await?;
         ctx.audit(&meta, "crm.customer.updated", "customer", id, Value::Object(changes)).await?;
     }
     let d = detail(&mut ctx, id).await?;
@@ -632,6 +635,7 @@ pub async fn assign(
             json!({ "from": cur.owner_user_id, "to": req.owner_user_id }),
         )
         .await?;
+        automation::emit(&mut ctx, "customer", "assigned", id, &["owner_user_id".into()]).await?;
         ctx.audit(
             &meta,
             "crm.customer.assigned",
