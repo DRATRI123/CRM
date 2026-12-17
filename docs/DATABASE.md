@@ -1,0 +1,66 @@
+# Database Design
+
+PostgreSQL 16 is the system of record. Migrations live in `backend/migrations/` and are applied with `crm-api migrate` (owner role). Every phase adds its own migration; migrations are never edited after they ship.
+
+## Roles
+
+| Role | Used by | Notes |
+|---|---|---|
+| `crm_owner` | migrations only | Owns all tables, therefore bypasses RLS. Never given to the API. The API refuses to start in production with this role in `DATABASE_URL`. |
+| `crm_app` | API runtime | `NOBYPASSRLS`; only the grants it needs. `audit_logs` is `SELECT, INSERT` only (append-only). Cannot `INSERT` users/companies directly — those go through `SECURITY DEFINER` provisioning functions (Phases 2–3). |
+
+## Conventions
+
+* Primary keys: `uuid`, generated as UUID v7 in the application (DB default `gen_random_uuid()` as a fallback).
+* Every tenant-owned table: `company_id uuid NOT NULL`, RLS policy `tenant_isolation`, and `UNIQUE (company_id, id)` so children can use **composite foreign keys** `(company_id, x_id) → parent(company_id, id)`. This makes it impossible, at the constraint level, for a row to reference a parent in a different company.
+* Mutable entities: `created_at`, `updated_at`, `version` (bumped by the `app_touch_row` trigger; used for optimistic concurrency via `If-Match`).
+* Soft deletion: `deleted_at timestamptz` on business entities; unique indexes are partial (`WHERE deleted_at IS NULL`). Join/link tables are hard-deleted.
+* Money: `numeric(18,4)` + `char(3)` currency. Never floats.
+* Flexible data: `jsonb` only for genuinely schemaless data (addresses, settings, custom-field values validated by the app).
+* Index every foreign key used for lookups, leading with `company_id`.
+
+## Implemented (Phase 1)
+
+```
+users ─┐                       permissions (global catalog)
+       │                              │
+       ▼                              ▼
+company_memberships ──► membership_roles ──► roles ──► role_permissions
+   │   (user × company,        (role + optional branch/department restriction)
+   │    reports_to → self: unlimited hierarchy)
+   ▼
+companies ◄── branches ◄── departments (parent → self: unlimited hierarchy)
+
+audit_logs (append-only, per company or platform-level)
+```
+
+| Table | Purpose |
+|---|---|
+| `users` | One identity across all companies. Lower-cased unique email, locale (`en/gu/hi`), timezone, platform-admin flag (platform ops only — no implicit tenant data access). |
+| `companies` | Tenants: legal identity, GSTIN/tax id, branding (logo, brand colour), currency, timezone, locale, settings. |
+| `branches` | Offices per company; one headquarters per company (partial unique index). |
+| `departments` | Optional branch, unlimited nesting via `parent_id`. |
+| `company_memberships` | A user's employment in one company: status, employee code, title, home branch/department, `reports_to_id` (org chart). |
+| `permissions` | Catalog of permission keys (mirrors `authz/catalog.rs`, enforced by test). |
+| `roles`, `role_permissions` | Company-defined roles; each grant carries a scope `own/team/department/branch/company`. |
+| `membership_roles` | Assign a role to a membership, optionally restricted to a branch and/or department. |
+| `audit_logs` | Who did what, when, from where (`request_id`, IP, UA), with a JSON diff. |
+
+## Planned entities by phase
+
+| Phase | Tables |
+|---|---|
+| 2 Auth | `sessions` (refresh-token families, device, IP, rotation counter), `login_events`, `mfa_factors`, `recovery_codes`, `password_resets`; `SECURITY DEFINER` `auth_find_user_by_email()` |
+| 3 Companies | `provision_company()` function (creates company + owner membership + system roles atomically), `company_invitations` |
+| 4 HR | `employee_profiles`, `employee_documents`, `emergency_contacts`, `compensation` (encrypted columns), `attendance`, `leave_types`, `leave_requests`, `holidays`, `shifts`, `performance_reviews`, `record_shares` |
+| 5 CRM | `customers`, `contacts`, `addresses`, `leads`, `lead_sources`, `activities` (polymorphic timeline), `notes`, `tags` |
+| 6 Sales & tasks | `pipelines`, `pipeline_stages`, `opportunities`, `quotations` + lines, `sales_orders` + lines, `sales_targets`, `commissions`, `projects`, `milestones`, `tasks` (+ dependencies, checklists, recurrence), `time_entries`, `comments`, `attachments` |
+| 7 Customisation | `custom_field_definitions`, `custom_modules`, `custom_records`, `form_definitions`, `saved_views` |
+| 8 Automation | `workflows`, `workflow_versions`, `workflow_executions`, `workflow_step_logs`, `approval_definitions`, `approval_requests`, `approval_steps` |
+| 9–11 | `dashboards`, `dashboard_widgets`, `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
+
+## Retention
+
+* `audit_logs`: retained ≥ 7 years by default (configurable per company); partition by month once volume requires (Phase 12).
+* `login_events`, `webhook_deliveries`, `workflow_step_logs`: 180 days, purged by a scheduled job.
+* Soft-deleted business records: purged after a company-configurable window (default 90 days) unless under legal hold.

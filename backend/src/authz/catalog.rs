@@ -1,0 +1,134 @@
+//! Typed catalog of permission keys.
+//!
+//! Every permission the backend checks is a `Permission` constant defined
+//! here, so a typo is a compile error rather than a silently-denied request.
+//! The same list is seeded into the `permissions` table by migration; the
+//! integration test `catalog_matches_database` keeps the two in lock-step.
+
+use serde::Serialize;
+use utoipa::ToSchema;
+
+/// The ten verbs a permission can grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    View,
+    Create,
+    Edit,
+    Delete,
+    Approve,
+    Export,
+    Assign,
+    Share,
+    Manage,
+    Configure,
+}
+
+impl Action {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Action::View => "view",
+            Action::Create => "create",
+            Action::Edit => "edit",
+            Action::Delete => "delete",
+            Action::Approve => "approve",
+            Action::Export => "export",
+            Action::Assign => "assign",
+            Action::Share => "share",
+            Action::Manage => "manage",
+            Action::Configure => "configure",
+        }
+    }
+}
+
+/// A single permission definition (`<module>.<resource>.<action>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, ToSchema)]
+pub struct Permission {
+    pub key: &'static str,
+    pub module: &'static str,
+    pub resource: &'static str,
+    pub action: Action,
+    pub description: &'static str,
+    /// Sensitive permissions are highlighted in the role editor and every
+    /// grant/revoke of them is audited with elevated severity.
+    pub is_sensitive: bool,
+}
+
+macro_rules! permissions {
+    ($( $ident:ident = ($module:literal, $resource:literal, $action:ident, $desc:literal, $sensitive:literal) ),+ $(,)?) => {
+        $(
+            pub const $ident: Permission = Permission {
+                key: concat!($module, ".", $resource, ".", stringify!($action)),
+                module: $module,
+                resource: $resource,
+                action: permissions!(@action $action),
+                description: $desc,
+                is_sensitive: $sensitive,
+            };
+        )+
+        /// Every permission known to this build, in catalog order.
+        pub const ALL: &[Permission] = &[$($ident),+];
+    };
+    (@action view) => { Action::View };
+    (@action create) => { Action::Create };
+    (@action edit) => { Action::Edit };
+    (@action delete) => { Action::Delete };
+    (@action approve) => { Action::Approve };
+    (@action export) => { Action::Export };
+    (@action assign) => { Action::Assign };
+    (@action share) => { Action::Share };
+    (@action manage) => { Action::Manage };
+    (@action configure) => { Action::Configure };
+}
+
+permissions! {
+    COMPANY_PROFILE_VIEW       = ("company", "profile",     view,      "View the company profile", false),
+    COMPANY_PROFILE_EDIT       = ("company", "profile",     edit,      "Edit the company profile and branding", false),
+    COMPANY_SETTINGS_CONFIGURE = ("company", "settings",    configure, "Configure company-wide settings", true),
+    COMPANY_BRANCHES_VIEW      = ("company", "branches",    view,      "View branches and offices", false),
+    COMPANY_BRANCHES_CREATE    = ("company", "branches",    create,    "Create branches", false),
+    COMPANY_BRANCHES_EDIT      = ("company", "branches",    edit,      "Edit branches", false),
+    COMPANY_BRANCHES_DELETE    = ("company", "branches",    delete,    "Delete branches", false),
+    COMPANY_DEPARTMENTS_VIEW   = ("company", "departments", view,      "View departments", false),
+    COMPANY_DEPARTMENTS_CREATE = ("company", "departments", create,    "Create departments", false),
+    COMPANY_DEPARTMENTS_EDIT   = ("company", "departments", edit,      "Edit departments", false),
+    COMPANY_DEPARTMENTS_DELETE = ("company", "departments", delete,    "Delete departments", false),
+    COMPANY_MEMBERS_VIEW       = ("company", "members",     view,      "View company members", false),
+    COMPANY_MEMBERS_CREATE     = ("company", "members",     create,    "Invite people to the company", false),
+    COMPANY_MEMBERS_EDIT       = ("company", "members",     edit,      "Edit memberships (title, branch, manager)", false),
+    COMPANY_MEMBERS_DELETE     = ("company", "members",     delete,    "Remove people from the company", true),
+    COMPANY_MEMBERS_ASSIGN     = ("company", "members",     assign,    "Assign roles to members", true),
+    COMPANY_ROLES_VIEW         = ("company", "roles",       view,      "View roles and their permissions", false),
+    COMPANY_ROLES_CREATE       = ("company", "roles",       create,    "Create roles", true),
+    COMPANY_ROLES_EDIT         = ("company", "roles",       edit,      "Edit role permissions", true),
+    COMPANY_ROLES_DELETE       = ("company", "roles",       delete,    "Delete custom roles", true),
+    AUDIT_LOGS_VIEW            = ("audit",   "logs",        view,      "View the audit log", true),
+    AUDIT_LOGS_EXPORT          = ("audit",   "logs",        export,    "Export the audit log", true),
+}
+
+/// Look up a permission by its key.
+pub fn find(key: &str) -> Option<&'static Permission> {
+    ALL.iter().find(|p| p.key == key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn keys_are_unique_and_well_formed() {
+        let mut seen = HashSet::new();
+        for p in ALL {
+            assert!(seen.insert(p.key), "duplicate key {}", p.key);
+            assert_eq!(p.key, format!("{}.{}.{}", p.module, p.resource, p.action.as_str()));
+            assert!(p.key.chars().all(|c| c.is_ascii_lowercase() || c == '.' || c == '_'));
+        }
+    }
+
+    #[test]
+    fn find_returns_known_keys_only() {
+        assert_eq!(find("company.branches.view"), Some(&COMPANY_BRANCHES_VIEW));
+        assert!(find("company.branches.fly").is_none());
+    }
+}

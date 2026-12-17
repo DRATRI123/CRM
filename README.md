@@ -1,0 +1,76 @@
+# Ledger — Multi-Company CRM & Business Platform
+
+A business operating system for groups of companies: CRM, sales, HR, projects, no-code customisation, automation and AI, with strict per-company data isolation.
+
+**Status:** Phase 1 (architecture & foundation) complete. See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+| Path | What |
+|---|---|
+| `backend/` | Core API — Rust, Axum, Tokio, SQLx, PostgreSQL (RLS) |
+| `services/intelligence/` | AI / analytics / documents — Python, FastAPI |
+| `frontend/` | Web app & PWA — Next.js, React, TypeScript, Tailwind |
+| `infra/` | Docker Compose, PostgreSQL bootstrap |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Design system](docs/DESIGN_SYSTEM.md) · [Roadmap](docs/ROADMAP.md) |
+
+## Run everything with Docker
+
+```bash
+cp .env.example .env        # then replace every change-me value
+docker compose -f infra/docker-compose.yml --env-file .env up --build
+```
+
+Web: http://localhost:3000 · API: http://localhost:8080 (OpenAPI at `/api/openapi.json`) · Intelligence: http://localhost:8090
+
+## Local development
+
+**Prerequisites:** Rust (stable), Python 3.12+, Node 22, PostgreSQL 16.
+
+```bash
+# 1. Database roles (once)
+psql -U postgres -c "CREATE ROLE crm_owner LOGIN CREATEROLE PASSWORD 'crm_owner'" \
+                 -c "CREATE ROLE crm_app LOGIN NOBYPASSRLS PASSWORD 'crm_app'" \
+                 -c "GRANT crm_app TO crm_owner WITH ADMIN OPTION" \
+                 -c "CREATE DATABASE crm OWNER crm_owner" \
+                 -c "CREATE DATABASE crm_test OWNER crm_owner"
+
+# 2. Core API
+cd backend
+DATABASE_URL=postgres://crm_app:crm_app@localhost/crm \
+MIGRATION_DATABASE_URL=postgres://crm_owner:crm_owner@localhost/crm cargo run -- migrate
+DATABASE_URL=postgres://crm_app:crm_app@localhost/crm cargo run
+
+# 3. Intelligence service
+cd services/intelligence
+python -m venv .venv && .venv/bin/pip install -e '.[dev]'
+INTELLIGENCE_INTERNAL_SECRET=$(openssl rand -hex 32) .venv/bin/uvicorn --factory app.main:create_app --port 8090
+
+# 4. Web
+cd frontend && npm install && npm run dev
+```
+
+## Tests
+
+```bash
+# Rust (integration tests need the two test URLs; they are skipped otherwise)
+cd backend
+TEST_MIGRATION_DATABASE_URL=postgres://crm_owner:crm_owner@localhost/crm_test \
+TEST_DATABASE_URL=postgres://crm_app:crm_app@localhost/crm_test cargo test
+cargo clippy --all-targets -- -D warnings
+
+cd services/intelligence && .venv/bin/pytest && .venv/bin/ruff check .
+cd frontend && npm test && npm run build
+```
+
+## Configuration
+
+| Variable | Service | Default |
+|---|---|---|
+| `DATABASE_URL` | api | required — runtime role `crm_app` |
+| `MIGRATION_DATABASE_URL` | api `migrate` | required for migrations — owner role |
+| `APP_ENV` | api | `development` (`test`, `production`) |
+| `BIND_ADDR` | api | `0.0.0.0:8080` |
+| `CORS_ALLOWED_ORIGINS` | api | `http://localhost:3000` (comma-separated; https only in production) |
+| `LOG_FORMAT` | api | `pretty` in dev, `json` in production |
+| `DATABASE_MAX_CONNECTIONS`, `REQUEST_TIMEOUT_SECS`, `MAX_BODY_BYTES` | api | `20`, `30`, `2097152` |
+| `INTELLIGENCE_INTERNAL_SECRET` | intelligence | required, ≥ 32 chars |
+| `NEXT_PUBLIC_API_URL` | web | `http://localhost:8080` |

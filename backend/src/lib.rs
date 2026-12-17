@@ -1,0 +1,21 @@
+//! CRM platform core API — a modular monolith.
+//!
+//! Module map (see docs/ARCHITECTURE.md):
+//! * [`config`]    typed environment configuration
+//! * [`db`]        pools, migrations and tenant-scoped (RLS) transactions
+//! * [`authz`]     permission catalog and RBAC/ABAC evaluation
+//! * [`audit`]     append-only audit trail
+//! * [`http`]      router, middleware, OpenAPI
+//! * [`internal_auth`] HMAC signing for calls to the Python service
+//! * [`error`]     error type and JSON envelope
+
+pub mod audit;
+pub mod authz;
+pub mod config;
+pub mod db;
+pub mod error;
+pub mod http;
+pub mod internal_auth;
+pub mod telemetry;
+
+pub use http::{AppState, router};
