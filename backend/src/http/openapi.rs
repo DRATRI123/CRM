@@ -11,6 +11,7 @@ use crate::{
 use super::{health, meta};
 use crate::auth::{account, mfa, routes as auth_routes, session};
 use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
+use crate::hr::{attendance, compensation, holidays, leave, profiles as hr_profiles, shifts};
 use utoipa::{
     Modify,
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
@@ -48,6 +49,12 @@ impl Modify for BearerAuth {
         branches::list, branches::create, branches::update, branches::delete,
         departments::list, departments::create, departments::update, departments::delete,
         members::list, members::update, members::remove, members::set_roles, roles::list,
+        roles::get, roles::create, roles::update, roles::delete,
+        hr_profiles::get, hr_profiles::update, compensation::list, compensation::create,
+        shifts::list, shifts::create, shifts::update, shifts::delete, holidays::list, holidays::create, holidays::delete,
+        attendance::today, attendance::check_in, attendance::check_out, attendance::list, attendance::correct,
+        attendance::summary, leave::list_types, leave::create_type, leave::update_type, leave::balances,
+        leave::list_requests, leave::create_request, leave::decide, leave::cancel,
         invitations::list, invitations::create, invitations::revoke, invitations::preview, invitations::accept,
         audit_log::list,
     ),
@@ -64,6 +71,13 @@ impl Modify for BearerAuth {
         provision::PermissionAccess, profile::CompanyProfile, profile::UpdateCompany,
         branches::Branch, branches::BranchInput, departments::Department, departments::DepartmentInput,
         members::Member, members::RoleAssignment, members::UpdateMember, members::SetRoles, roles::Role,
+        roles::RoleGrant, roles::RoleDetail, roles::CreateRole, roles::UpdateRole,
+        hr_profiles::EmployeeProfile, hr_profiles::EmergencyContact, hr_profiles::UpdateProfile,
+        compensation::Compensation, compensation::RecordCompensation, shifts::Shift, shifts::CreateShift,
+        shifts::UpdateShift, holidays::Holiday, holidays::CreateHoliday, attendance::AttendanceRecord,
+        attendance::Today, attendance::ShiftSummary, attendance::CorrectAttendance, attendance::MonthSummary,
+        leave::LeaveType, leave::CreateLeaveType, leave::UpdateLeaveType, leave::LeaveBalance,
+        leave::LeaveRequest, leave::CreateLeaveRequest, leave::Decision, leave::CancelRequest,
         invitations::Invitation, invitations::CreateInvitation, invitations::InvitationPreview,
         invitations::AcceptInvitation, invitations::Accepted, audit_log::AuditEntry,
     )),
@@ -74,6 +88,7 @@ impl Modify for BearerAuth {
         (name = "account", description = "The signed-in user's own account"),
         (name = "companies", description = "Creating companies, the active company and the owner overview"),
         (name = "organisation", description = "Branches, departments, members, roles, invitations, audit log"),
+        (name = "hr", description = "Employee profiles, compensation, shifts, holidays, attendance and leave"),
     )
 )]
 pub struct ApiDoc;

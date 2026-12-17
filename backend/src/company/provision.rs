@@ -73,6 +73,15 @@ fn default_hq_name(locale: &str) -> &'static str {
     }
 }
 
+/// Names of the default shift and leave types, in the company's language.
+fn hr_default_names(locale: &str) -> [&'static str; 4] {
+    match locale {
+        "gu" => ["સામાન્ય", "કેઝ્યુઅલ રજા", "માંદગી રજા", "પગાર વગરની રજા"],
+        "hi" => ["सामान्य", "आकस्मिक अवकाश", "बीमारी अवकाश", "अवैतनिक अवकाश"],
+        _ => ["General", "Casual leave", "Sick leave", "Unpaid leave"],
+    }
+}
+
 fn is_unique_violation(e: &sqlx::Error) -> bool {
     e.as_database_error().is_some_and(|d| d.code().as_deref() == Some("23505"))
 }
@@ -167,6 +176,15 @@ pub async fn create(
         // Enter the new company so the audit row lands in it.
         sqlx::query("SELECT set_config('app.company_id', $1, true)")
             .bind(company_id.to_string())
+            .execute(tx.conn())
+            .await?;
+        let [shift, casual, sick, unpaid] = hr_default_names(&locale);
+        sqlx::query("SELECT app_seed_hr_defaults($1, $2, $3, $4, $5)")
+            .bind(company_id)
+            .bind(shift)
+            .bind(casual)
+            .bind(sick)
+            .bind(unpaid)
             .execute(tx.conn())
             .await?;
         audit::record(

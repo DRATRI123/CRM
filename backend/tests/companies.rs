@@ -62,7 +62,11 @@ async fn join(app: &TestApp, owner: &str, company: Uuid, template: Option<&str>,
 async fn provisioning_creates_owner_headquarters_and_system_roles() {
     let Some(app) = common::app().await else { return };
     let (_, owner, _) = app.signup(PW).await;
-    let co = new_company(&app, &owner, "Shree Ayurveda Pvt. Ltd.").await;
+    // Unique per run: the test database outlives a single run.
+    let tag = &Uuid::now_v7().simple().to_string()[24..];
+    let name = format!("Shree Ayurveda {tag} Pvt. Ltd.");
+    let expected = format!("shree-ayurveda-{tag}-pvt-ltd");
+    let co = new_company(&app, &owner, &name).await;
 
     let me = app.get("/api/v1/me", &owner).await;
     assert_eq!(me.body["companies"][0]["company_id"], co.to_string());
@@ -84,18 +88,17 @@ async fn provisioning_creates_owner_headquarters_and_system_roles() {
     assert!(roles.body.as_array().unwrap().iter().all(|r| r["assignable"] == true));
 
     let profile = get(&app, "/api/v1/company", &owner, co).await;
-    assert_eq!(profile.body["slug"], "shree-ayurveda-pvt-ltd");
+    assert_eq!(profile.body["slug"], expected);
     assert_eq!(profile.body["currency"], "INR");
 
     let audit = get(&app, "/api/v1/audit-logs", &owner, co).await;
     assert_eq!(audit.body[0]["action"], "company.created");
 
     // Same name again: derived slug gets a suffix; an explicit taken slug is a field error.
-    let again = app.post("/api/v1/companies", json!({ "name": "Shree Ayurveda Pvt. Ltd." }), Some(&owner)).await;
+    let again = app.post("/api/v1/companies", json!({ "name": name }), Some(&owner)).await;
     assert_eq!(again.status, StatusCode::CREATED);
-    assert_ne!(again.body["slug"], "shree-ayurveda-pvt-ltd");
-    let taken =
-        app.post("/api/v1/companies", json!({ "name": "X", "slug": "shree-ayurveda-pvt-ltd" }), Some(&owner)).await;
+    assert_ne!(again.body["slug"], expected);
+    let taken = app.post("/api/v1/companies", json!({ "name": "X", "slug": expected }), Some(&owner)).await;
     assert_eq!(taken.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(taken.body["error"]["details"]["slug"].is_string());
 

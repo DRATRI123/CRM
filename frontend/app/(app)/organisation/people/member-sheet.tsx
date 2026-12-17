@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { Crown, Plus, ShieldOff, ShieldCheck, UserMinus, X } from "lucide-react";
 
@@ -176,6 +177,11 @@ export function MemberSheet({
               </div>
               <div className="mt-1 truncate text-[13px] text-ink-muted">{member.job_title ?? t("people.noTitle")}</div>
             </div>
+            {(isSelf || can("hr.employees.view")) && (
+              <Link href={`/hr/employee?id=${member.id}`} className="shrink-0 text-[13px] font-medium text-accent hover:underline">
+                {t("people.openProfile")}
+              </Link>
+            )}
           </div>
 
           {errors.form && <Alert tone="danger">{errors.form}</Alert>}

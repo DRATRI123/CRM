@@ -1,5 +1,11 @@
 import {
   Activity,
+  CalendarCheck2,
+  CalendarDays,
+  Clock3,
+  IdCard,
+  Timer,
+  Workflow,
   Building2,
   History,
   KeyRound,
@@ -42,9 +48,20 @@ export const navigation: NavSection[] = [
       { href: "/organisation/invitations", label: "nav.invitations", icon: MailPlus, keywords: ["invite", "join", "email"], permission: "company.members.create" },
       { href: "/organisation/branches", label: "nav.branches", icon: Building2, keywords: ["offices", "locations", "headquarters"], permission: "company.branches.view" },
       { href: "/organisation/departments", label: "nav.departments", icon: Network, keywords: ["teams", "divisions", "structure"], permission: "company.departments.view" },
+      { href: "/organisation/chart", label: "nav.chart", icon: Workflow, keywords: ["org chart", "hierarchy", "reporting", "managers"], permission: "company.members.view" },
       { href: "/organisation/roles", label: "nav.roles", icon: KeyRound, keywords: ["permissions", "access", "rbac"], permission: "company.roles.view" },
       { href: "/organisation/activity", label: "nav.activity", icon: History, keywords: ["audit", "log", "history", "changes"], permission: "audit.logs.view" },
       { href: "/organisation/settings", label: "nav.companySettings", icon: Settings2, keywords: ["company", "profile", "branding", "gst", "tax"], permission: "company.profile.view" },
+    ],
+  },
+  {
+    label: "nav.section.hr",
+    items: [
+      { href: "/hr/employee", label: "nav.myProfile", icon: IdCard, keywords: ["employee", "profile", "emergency", "salary", "payslip"] },
+      { href: "/hr/attendance", label: "nav.attendance", icon: Timer, keywords: ["check in", "check out", "clock", "punch", "hours", "late"] },
+      { href: "/hr/leave", label: "nav.leave", icon: CalendarCheck2, keywords: ["leave", "vacation", "time off", "absence", "approve"] },
+      { href: "/hr/holidays", label: "nav.holidays", icon: CalendarDays, keywords: ["holidays", "calendar", "festival", "diwali"] },
+      { href: "/hr/shifts", label: "nav.shifts", icon: Clock3, keywords: ["shift", "timing", "schedule", "weekly off"] },
     ],
   },
   {

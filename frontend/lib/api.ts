@@ -311,3 +311,158 @@ export type AuditEntry = {
   request_id: string | null;
   occurred_at: string;
 };
+
+// --- Phase 4: roles & HR -----------------------------------------------------
+export type PermissionDef = {
+  key: string;
+  module: string;
+  resource: string;
+  action: string;
+  description: string;
+  is_sensitive: boolean;
+};
+export type RoleGrant = { key: string; scope: Scope };
+export type RoleDetail = {
+  id: string;
+  name: string;
+  description: string | null;
+  template_key: string | null;
+  is_system: boolean;
+  locked: boolean;
+  editable: boolean;
+  permissions: RoleGrant[];
+  version: number;
+};
+export type EmergencyContact = { name: string; relationship: string | null; phone: string };
+export type EmploymentType = "full_time" | "part_time" | "contract" | "intern";
+export type EmployeeProfile = {
+  membership_id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  avatar_url: string | null;
+  status: string;
+  job_title: string | null;
+  employee_code: string | null;
+  branch_name: string | null;
+  department_name: string | null;
+  reports_to_name: string | null;
+  joined_on: string | null;
+  date_of_birth: string | null;
+  gender: "female" | "male" | "other" | "undisclosed" | null;
+  phone: string | null;
+  personal_email: string | null;
+  address: Address;
+  emergency_contacts: EmergencyContact[];
+  employment_type: EmploymentType;
+  probation_ends_on: string | null;
+  shift_id: string | null;
+  shift_name: string | null;
+  version: number;
+  can_edit_personal: boolean;
+  can_edit_employment: boolean;
+  can_view_salary: boolean;
+  can_edit_salary: boolean;
+};
+export type Compensation = {
+  id: string;
+  effective_from: string;
+  amount: string;
+  currency: string;
+  frequency: "monthly" | "annual" | "hourly";
+  note: string | null;
+  recorded_by_name: string | null;
+  created_at: string;
+};
+export type Shift = {
+  id: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  grace_minutes: number;
+  weekly_off: number[];
+  is_default: boolean;
+  member_count: number;
+  version: number;
+};
+export type Holiday = {
+  id: string;
+  on_date: string;
+  name: string;
+  branch_id: string | null;
+  branch_name: string | null;
+  is_optional: boolean;
+};
+export type AttendanceRecord = {
+  id: string;
+  membership_id: string;
+  full_name: string;
+  work_date: string;
+  check_in: string | null;
+  check_out: string | null;
+  is_late: boolean;
+  source: "self" | "manual";
+  note: string | null;
+  worked_minutes: number | null;
+  version: number;
+};
+export type AttendanceToday = {
+  work_date: string;
+  record: AttendanceRecord | null;
+  shift: { name: string; start_time: string; end_time: string; grace_minutes: number } | null;
+  is_day_off: boolean;
+  holiday: string | null;
+};
+export type MonthSummary = {
+  membership_id: string;
+  year: number;
+  month: number;
+  working_days: number;
+  present_days: number;
+  late_days: number;
+  worked_minutes: number;
+};
+export type LeaveType = {
+  id: string;
+  name: string;
+  code: string;
+  annual_allowance: number | null;
+  is_paid: boolean;
+  color: string;
+  is_active: boolean;
+  version: number;
+};
+export type LeaveBalance = {
+  leave_type_id: string;
+  name: string;
+  code: string;
+  color: string;
+  is_paid: boolean;
+  annual_allowance: number | null;
+  used: number;
+  pending: number;
+  available: number | null;
+};
+export type LeaveStatus = "pending" | "approved" | "rejected" | "cancelled";
+export type LeaveRequest = {
+  id: string;
+  membership_id: string;
+  full_name: string;
+  user_id: string;
+  leave_type_id: string;
+  leave_type_name: string;
+  leave_type_color: string;
+  start_date: string;
+  end_date: string;
+  half_day: boolean;
+  days: number;
+  reason: string | null;
+  status: LeaveStatus;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  created_at: string;
+  version: number;
+  can_decide: boolean;
+  can_cancel: boolean;
+};

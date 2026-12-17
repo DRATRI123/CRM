@@ -21,7 +21,7 @@ use tower_http::{
     timeout::TimeoutLayer,
 };
 
-use crate::{auth, company, config::Config, error::AppError, mail::Mailer, rate_limit::RateLimiter};
+use crate::{auth, company, config::Config, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -74,7 +74,25 @@ pub fn router(state: AppState) -> Router {
         .route("/members", get(company::members::list))
         .route("/members/{id}", patch(company::members::update).delete(company::members::remove))
         .route("/members/{id}/roles", put(company::members::set_roles))
-        .route("/roles", get(company::roles::list))
+        .route("/roles", get(company::roles::list).post(company::roles::create))
+        .route("/roles/{id}", get(company::roles::get).patch(company::roles::update).delete(company::roles::delete))
+        .route("/employees/{id}", get(hr::profiles::get).patch(hr::profiles::update))
+        .route("/employees/{id}/compensation", get(hr::compensation::list).post(hr::compensation::create))
+        .route("/shifts", get(hr::shifts::list).post(hr::shifts::create))
+        .route("/shifts/{id}", patch(hr::shifts::update).delete(hr::shifts::delete))
+        .route("/holidays", get(hr::holidays::list).post(hr::holidays::create))
+        .route("/holidays/{id}", delete(hr::holidays::delete))
+        .route("/attendance", get(hr::attendance::list).put(hr::attendance::correct))
+        .route("/attendance/today", get(hr::attendance::today))
+        .route("/attendance/summary", get(hr::attendance::summary))
+        .route("/attendance/check-in", post(hr::attendance::check_in))
+        .route("/attendance/check-out", post(hr::attendance::check_out))
+        .route("/leave-types", get(hr::leave::list_types).post(hr::leave::create_type))
+        .route("/leave-types/{id}", patch(hr::leave::update_type))
+        .route("/leave/balances", get(hr::leave::balances))
+        .route("/leave-requests", get(hr::leave::list_requests).post(hr::leave::create_request))
+        .route("/leave-requests/{id}/decision", post(hr::leave::decide))
+        .route("/leave-requests/{id}/cancel", post(hr::leave::cancel))
         .route("/invitations", get(company::invitations::list).post(company::invitations::create))
         .route("/invitations/preview", get(company::invitations::preview))
         .route("/invitations/accept", post(company::invitations::accept))

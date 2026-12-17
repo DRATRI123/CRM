@@ -19,6 +19,7 @@ pub mod config;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod hr;
 pub mod http;
 pub mod internal_auth;
 pub mod mail;

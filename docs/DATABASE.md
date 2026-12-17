@@ -72,11 +72,24 @@ All auth tables are **per-user** (no `company_id`) and protected by an `own_rows
 | `invitation_preview()`, `accept_invitation()` | `SECURITY DEFINER`: look up an invitation by token hash before the invitee belongs to the company; acceptance checks expiry and email, creates or reactivates the membership, assigns the role and writes an audit row. |
 | `owner_overview()` | `SECURITY DEFINER`: per-company counts for every company the caller owns (portfolio dashboard). |
 
+## Implemented (Phase 4 — HR)
+
+| Object | Purpose |
+|---|---|
+| `shifts` | Start/end time, grace minutes, `weekly_off smallint[]` (0 = Sunday); exactly one default per company. |
+| `employee_profiles` | 1:1 with a membership: gender, phone, personal email, address (jsonb), emergency contacts (jsonb, ≤5), employment type, probation end, shift; versioned. |
+| `employee_compensation` | Append-only salary history. Amount + currency + frequency sealed with AES-256-GCM (`ciphertext`, `key_id`); only `effective_from` is visible in plain text or audit rows. |
+| `holidays` | Company-wide or branch-specific; optional holidays do not reduce leave days. Unique per date and branch. |
+| `attendance_records` | One per membership per work date; check-in/out timestamps, `is_late`, source `self`/`manual`, correction note and editor. |
+| `leave_types` | Code, name, colour, yearly allowance (`NULL` = unlimited), paid flag, active flag. |
+| `leave_requests` | Dates, half-day flag, computed `days`, status `pending/approved/rejected/cancelled`, decision by/at/note. |
+| `app_local_now(tz)` | Current timestamp in the company time zone (falls back to UTC). |
+| `app_seed_hr_defaults()` | Seeds the default shift and Casual/Sick/Unpaid leave types in the company's language at provisioning. |
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 4 HR | `employee_profiles`, `employee_documents`, `emergency_contacts`, `compensation` (encrypted columns), `attendance`, `leave_types`, `leave_requests`, `holidays`, `shifts`, `performance_reviews`, `record_shares` |
 | 5 CRM | `customers`, `contacts`, `addresses`, `leads`, `lead_sources`, `activities` (polymorphic timeline), `notes`, `tags` |
 | 6 Sales & tasks | `pipelines`, `pipeline_stages`, `opportunities`, `quotations` + lines, `sales_orders` + lines, `sales_targets`, `commissions`, `projects`, `milestones`, `tasks` (+ dependencies, checklists, recurrence), `time_entries`, `comments`, `attachments` |
 | 7 Customisation | `custom_field_definitions`, `custom_modules`, `custom_records`, `form_definitions`, `saved_views` |

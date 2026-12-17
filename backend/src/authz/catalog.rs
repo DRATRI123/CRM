@@ -104,6 +104,17 @@ permissions! {
     COMPANY_ROLES_DELETE       = ("company", "roles",       delete,    "Delete custom roles", true),
     AUDIT_LOGS_VIEW            = ("audit",   "logs",        view,      "View the audit log", true),
     AUDIT_LOGS_EXPORT          = ("audit",   "logs",        export,    "Export the audit log", true),
+    HR_EMPLOYEES_VIEW          = ("hr",      "employees",   view,      "View employee profiles and emergency contacts", false),
+    HR_EMPLOYEES_EDIT          = ("hr",      "employees",   edit,      "Edit employee profiles, employment type and shift", false),
+    HR_SALARY_VIEW             = ("hr",      "salary",      view,      "See salaries and compensation history", true),
+    HR_SALARY_EDIT             = ("hr",      "salary",      edit,      "Record salary changes", true),
+    HR_ATTENDANCE_VIEW         = ("hr",      "attendance",  view,      "View attendance records", false),
+    HR_ATTENDANCE_EDIT         = ("hr",      "attendance",  edit,      "Correct attendance records", true),
+    HR_LEAVE_VIEW              = ("hr",      "leave",       view,      "View leave requests and balances", false),
+    HR_LEAVE_APPROVE           = ("hr",      "leave",       approve,   "Approve or reject leave requests", false),
+    HR_LEAVE_CONFIGURE         = ("hr",      "leave",       configure, "Configure leave types and allowances", true),
+    HR_HOLIDAYS_MANAGE         = ("hr",      "holidays",    manage,    "Manage the holiday calendar", false),
+    HR_SHIFTS_MANAGE           = ("hr",      "shifts",      manage,    "Manage work shifts", false),
 }
 
 /// Look up a permission by its key.
