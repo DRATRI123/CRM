@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
       </head>
-      <body className="font-sans">
+      <body className="font-sans print:bg-white">
         <Providers>{children}</Providers>
       </body>
     </html>

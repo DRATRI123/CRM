@@ -71,7 +71,28 @@ export function eventMessage(
   const d = a.data ?? {};
   switch (a.event) {
     case "created":
-      return { key: a.lead_id ? "crm.event.leadCreated" : "crm.event.customerCreated" };
+      return {
+        key: a.lead_id ? "crm.event.leadCreated" : a.opportunity_id ? "crm.event.opportunityCreated" : "crm.event.customerCreated",
+      };
+    case "stage_changed":
+      return { key: "crm.event.stageChanged", vars: { from: String(d.from ?? ""), to: String(d.to ?? "") } };
+    case "won":
+      return { key: "crm.event.won" };
+    case "lost":
+      return d.reason ? { key: "crm.event.lostBecause", vars: { reason: String(d.reason) } } : { key: "crm.event.lost" };
+    case "reopened":
+      return { key: "crm.event.reopened", vars: { to: String(d.to ?? "") } };
+    case "amount_changed":
+      return { key: "crm.event.amountChanged", vars: { from: String(d.from ?? ""), to: String(d.to ?? "") } };
+    case "quote_created":
+    case "quote_sent":
+    case "quote_accepted":
+    case "quote_declined":
+    case "quote_revised":
+    case "order_created":
+    case "order_fulfilled":
+    case "order_cancelled":
+      return { key: `crm.event.${a.event}` as MessageKey, vars: { number: String(d.number ?? "") } };
     case "created_from_lead":
       return { key: "crm.event.createdFromLead" };
     case "lead_merged":

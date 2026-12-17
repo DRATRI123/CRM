@@ -13,6 +13,7 @@ use crate::auth::{account, mfa, routes as auth_routes, session};
 use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
 use crate::crm::{self as crm_mod, activities, customers, leads, segments, sources};
 use crate::hr::{attendance, compensation, holidays, leave, profiles as hr_profiles, shifts};
+use crate::sales::{self as sales_mod, lines as sales_lines, opportunities, orders, pipelines, quotations, targets};
 use utoipa::{
     Modify,
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
@@ -66,6 +67,14 @@ impl Modify for BearerAuth {
         segments::list, segments::create, segments::update, segments::delete,
         crm_mod::summary, crm_mod::tags, crm_mod::duplicates,
         activities::timeline, activities::create, activities::update, activities::delete,
+        sales_mod::summary, pipelines::list, pipelines::create, pipelines::update, pipelines::delete,
+        pipelines::add_stage, pipelines::update_stage, pipelines::delete_stage, pipelines::reorder,
+        opportunities::list, opportunities::board, opportunities::get, opportunities::create, opportunities::update,
+        opportunities::move_card, opportunities::assign, opportunities::delete,
+        quotations::list, quotations::get, quotations::create, quotations::update, quotations::set_status,
+        quotations::convert, quotations::delete,
+        orders::list, orders::get, orders::create, orders::update, orders::set_status,
+        targets::list, targets::create, targets::update, targets::delete,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -97,6 +106,16 @@ impl Modify for BearerAuth {
         segments::Segment, segments::SegmentInput, segments::Criteria,
         crm_mod::Duplicate, crm_mod::CrmSummary, crm_mod::StatusCount,
         activities::Activity, activities::LogActivity, activities::EditActivity,
+        sales_mod::SalesSummary, sales_mod::ClosingSoon, pipelines::Pipeline, pipelines::Stage,
+        pipelines::StageInput, pipelines::CreatePipeline, pipelines::UpdatePipeline, pipelines::UpdateStage,
+        pipelines::StageOrder, opportunities::Opportunity, opportunities::OpportunityPage, opportunities::Board,
+        opportunities::BoardColumn, opportunities::CreateOpportunity, opportunities::UpdateOpportunity,
+        opportunities::MoveOpportunity, opportunities::AssignOpportunity, sales_lines::Line, sales_lines::LineInput,
+        quotations::Quotation, quotations::QuotationDetail, quotations::QuotationPage, quotations::CreateQuotation,
+        quotations::UpdateQuotation, quotations::QuotationStatus, quotations::ConvertQuotation,
+        quotations::OrderCreated, orders::SalesOrder, orders::SalesOrderDetail, orders::SalesOrderPage,
+        orders::CreateOrder, orders::UpdateOrder, orders::OrderStatus, targets::SalesTarget, targets::TargetList,
+        targets::CreateTarget, targets::UpdateTarget,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),
@@ -107,6 +126,7 @@ impl Modify for BearerAuth {
         (name = "organisation", description = "Branches, departments, members, roles, invitations, audit log"),
         (name = "hr", description = "Employee profiles, compensation, shifts, holidays, attendance and leave"),
         (name = "crm", description = "Leads, customers, contacts, addresses, the activity timeline and segments"),
+        (name = "sales", description = "Pipelines, opportunities, quotations, sales orders and targets"),
     )
 )]
 pub struct ApiDoc;

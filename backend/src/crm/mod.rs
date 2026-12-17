@@ -228,26 +228,37 @@ pub async fn owner_placement(
     row.ok_or_else(|| invalid(field, "must be an active member of the company"))
 }
 
-/// The lead or customer an activity belongs to.
+/// The lead, customer or opportunity an activity belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Parent {
     Lead(Uuid),
     Customer(Uuid),
+    Opportunity(Uuid),
+}
+
+impl Parent {
+    /// `(lead_id, customer_id, opportunity_id)` with exactly one set.
+    pub fn ids(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
+        match self {
+            Parent::Lead(id) => (Some(id), None, None),
+            Parent::Customer(id) => (None, Some(id), None),
+            Parent::Opportunity(id) => (None, None, Some(id)),
+        }
+    }
 }
 
 /// Write a system event to a record's timeline.
 pub async fn log_event(ctx: &mut CompanyCtx, parent: Parent, event: &str, body: &str, data: Value) -> AppResult<()> {
-    let (lead, customer) = match parent {
-        Parent::Lead(id) => (Some(id), None),
-        Parent::Customer(id) => (None, Some(id)),
-    };
+    let (lead, customer, opportunity) = parent.ids();
     sqlx::query(
-        "INSERT INTO crm_activities (company_id, lead_id, customer_id, kind, body, event, data, author_user_id)
-         VALUES ($1, $2, $3, 'system', $4, $5, $6, $7)",
+        "INSERT INTO crm_activities (company_id, lead_id, customer_id, opportunity_id, kind, body, event, data,
+                                     author_user_id)
+         VALUES ($1, $2, $3, $4, 'system', $5, $6, $7, $8)",
     )
     .bind(ctx.company_id())
     .bind(lead)
     .bind(customer)
+    .bind(opportunity)
     .bind(body)
     .bind(event)
     .bind(data)

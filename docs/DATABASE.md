@@ -101,11 +101,25 @@ All auth tables are **per-user** (no `company_id`) and protected by an `own_rows
 | `app_phone_key(text)` | Digits-only last-10 key used for duplicate detection. |
 | `app_seed_crm_defaults(company, names)` | Seeds default lead sources at provisioning. |
 
+## Implemented (Phase 6a — sales)
+
+| Object | Purpose |
+|---|---|
+| `pipelines` | Named sales pipelines; exactly one default per company (partial unique index), unique lower-case name, the default must be active. Seeded in the company's language. |
+| `pipeline_stages` | Ordered stages of kind `open/won/lost`; won is fixed at 100 % and lost at 0 %; a pipeline keeps at least one of each kind; stages holding deals cannot be deleted. |
+| `opportunities` | Deal with title, customer and/or lead, stage (composite FK keeps it in the company), status mirroring the stage kind, amount `numeric(14,2)`, probability, board `position`, expected close, closed at / lost reason, owner placement, soft delete. |
+| `crm_activities.opportunity_id` | Timeline entries may now belong to an opportunity; `crm_activities_one_parent` requires exactly one of lead / customer / opportunity. |
+| `document_sequences`, `app_next_document_number(kind, prefix, year)` | Gap-free per company, kind and year numbering (`Q-2026-0001`, `SO-2026-0001`) under a row lock. |
+| `quotations` + `quotation_lines` | Customer document with issue / valid-until dates, currency, status `draft/sent/accepted/declined`, notes and terms; lines hold quantity, unit price, discount %, tax % and the computed gross / net / tax, with stored subtotal, discount, tax and total. |
+| `sales_orders` + `sales_order_lines` | Confirmed orders (from an accepted quotation — at most one order per quotation — or created directly), status `confirmed/fulfilled/cancelled` with a required cancel reason. |
+| `sales_targets` | Per person and period (unique), target amount, commission rate 0–100 %; achievement is computed live from non-cancelled orders. |
+| `app_seed_sales_defaults(company, name, stages)` | Seeds the default pipeline at provisioning (existing companies were backfilled). |
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 6 Sales & tasks | `pipelines`, `pipeline_stages`, `opportunities`, `quotations` + lines, `sales_orders` + lines, `sales_targets`, `commissions`, `projects`, `milestones`, `tasks` (+ dependencies, checklists, recurrence), `time_entries`, `comments`, `attachments` |
+| 6b Projects & tasks | `projects`, `milestones`, `tasks` (+ dependencies, checklists, recurrence), `time_entries`, `comments`, `attachments` |
 | 7 Customisation | `custom_field_definitions`, `custom_modules`, `custom_records`, `form_definitions`, `saved_views` |
 | 8 Automation | `workflows`, `workflow_versions`, `workflow_executions`, `workflow_step_logs`, `approval_definitions`, `approval_requests`, `approval_steps` |
 | 9–11 | `dashboards`, `dashboard_widgets`, `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |

@@ -17,6 +17,14 @@ const sizes = {
   icon: "h-9 w-9 justify-center",
 } as const;
 
+const base =
+  "inline-flex select-none items-center rounded-md font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out-soft";
+
+/** Button styling for links that look like buttons. */
+export function buttonClass(variant: keyof typeof variants = "secondary", size: keyof typeof sizes = "md"): string {
+  return cn(base, variants[variant], sizes[size]);
+}
+
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: keyof typeof variants;
   size?: keyof typeof sizes;
@@ -34,8 +42,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        "inline-flex select-none items-center rounded-md font-medium whitespace-nowrap",
-        "transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out-soft",
+        base,
         "active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100",
         variants[variant],
         sizes[size],

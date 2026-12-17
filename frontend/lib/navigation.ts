@@ -1,5 +1,11 @@
 import {
   Activity,
+  BarChart3,
+  FileText,
+  KanbanSquare,
+  Package,
+  Target,
+  Cog,
   Contact,
   Gauge,
   Magnet,
@@ -68,6 +74,17 @@ export const navigation: NavSection[] = [
     ],
   },
   {
+    label: "nav.section.sales",
+    items: [
+      { href: "/sales", label: "nav.salesOverview", icon: BarChart3, keywords: ["sales", "revenue", "kpi", "summary"], permission: "sales.opportunities.view" },
+      { href: "/sales/pipeline", label: "nav.pipeline", icon: KanbanSquare, keywords: ["pipeline", "deals", "opportunities", "kanban", "board"], permission: "sales.opportunities.view" },
+      { href: "/sales/quotes", label: "nav.quotes", icon: FileText, keywords: ["quotation", "quote", "estimate", "proposal", "invoice"], permission: "sales.quotes.view" },
+      { href: "/sales/orders", label: "nav.orders", icon: Package, keywords: ["orders", "sales order", "delivery", "fulfil"], permission: "sales.orders.view" },
+      { href: "/sales/targets", label: "nav.targets", icon: Target, keywords: ["targets", "quota", "commission", "incentive"], permission: "sales.targets.view" },
+      { href: "/sales/settings", label: "nav.salesSettings", icon: Cog, keywords: ["pipelines", "stages", "probability"], permission: "sales.pipelines.manage" },
+    ],
+  },
+  {
     label: "nav.section.hr",
     items: [
       { href: "/hr/employee", label: "nav.myProfile", icon: IdCard, keywords: ["employee", "profile", "emergency", "salary", "payslip"] },
@@ -106,7 +123,13 @@ export function visibleNavigation(can: (permission: string) => boolean): NavSect
 }
 
 /** Detail pages that belong to a list in the navigation. */
-const DETAIL_PARENTS: Record<string, string> = { "/crm/lead": "/crm/leads", "/crm/customer": "/crm/customers" };
+const DETAIL_PARENTS: Record<string, string> = {
+  "/crm/lead": "/crm/leads",
+  "/crm/customer": "/crm/customers",
+  "/sales/opportunity": "/sales/pipeline",
+  "/sales/quote": "/sales/quotes",
+  "/sales/order": "/sales/orders",
+};
 
 /** Longest-prefix match so /account/security does not also highlight /account. */
 export function activeHref(pathname: string): string | undefined {

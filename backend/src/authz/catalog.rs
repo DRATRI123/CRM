@@ -127,6 +127,21 @@ permissions! {
     CRM_CUSTOMERS_ASSIGN       = ("crm",     "customers",   assign,    "Change the owner of customers", false),
     CRM_SOURCES_MANAGE         = ("crm",     "sources",     manage,    "Manage lead sources", false),
     CRM_SEGMENTS_MANAGE        = ("crm",     "segments",    manage,    "Create and edit shared customer segments", false),
+    SALES_OPPORTUNITIES_VIEW   = ("sales",   "opportunities", view,    "View opportunities and the pipeline board", false),
+    SALES_OPPORTUNITIES_CREATE = ("sales",   "opportunities", create,  "Create opportunities", false),
+    SALES_OPPORTUNITIES_EDIT   = ("sales",   "opportunities", edit,    "Edit opportunities and move them between stages", false),
+    SALES_OPPORTUNITIES_DELETE = ("sales",   "opportunities", delete,  "Delete opportunities", true),
+    SALES_OPPORTUNITIES_ASSIGN = ("sales",   "opportunities", assign,  "Change the owner of opportunities", false),
+    SALES_QUOTES_VIEW          = ("sales",   "quotes",      view,      "View quotations", false),
+    SALES_QUOTES_CREATE        = ("sales",   "quotes",      create,    "Create quotations", false),
+    SALES_QUOTES_EDIT          = ("sales",   "quotes",      edit,      "Edit, send and record answers to quotations", false),
+    SALES_QUOTES_DELETE        = ("sales",   "quotes",      delete,    "Delete draft quotations", true),
+    SALES_ORDERS_VIEW          = ("sales",   "orders",      view,      "View sales orders", false),
+    SALES_ORDERS_CREATE        = ("sales",   "orders",      create,    "Create sales orders and convert quotations", false),
+    SALES_ORDERS_EDIT          = ("sales",   "orders",      edit,      "Edit, fulfil and cancel sales orders", false),
+    SALES_PIPELINES_MANAGE     = ("sales",   "pipelines",   manage,    "Manage pipelines and their stages", false),
+    SALES_TARGETS_VIEW         = ("sales",   "targets",     view,      "View sales targets, achievement and commission", false),
+    SALES_TARGETS_MANAGE       = ("sales",   "targets",     manage,    "Set sales targets and commission rates", true),
 }
 
 /// Look up a permission by its key.

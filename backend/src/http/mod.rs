@@ -21,7 +21,7 @@ use tower_http::{
     timeout::TimeoutLayer,
 };
 
-use crate::{auth, company, config::Config, crm, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter};
+use crate::{auth, company, config::Config, crm, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter, sales};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -124,7 +124,33 @@ pub fn router(state: AppState) -> Router {
         .route("/crm/duplicates", get(crm::duplicates))
         .route("/crm/timeline", get(crm::activities::timeline))
         .route("/crm/activities", post(crm::activities::create))
-        .route("/crm/activities/{id}", patch(crm::activities::update).delete(crm::activities::delete));
+        .route("/crm/activities/{id}", patch(crm::activities::update).delete(crm::activities::delete))
+        .route("/sales/summary", get(sales::summary))
+        .route("/pipelines", get(sales::pipelines::list).post(sales::pipelines::create))
+        .route("/pipelines/{id}", patch(sales::pipelines::update).delete(sales::pipelines::delete))
+        .route("/pipelines/{id}/stages", post(sales::pipelines::add_stage))
+        .route("/pipelines/{id}/stage-order", put(sales::pipelines::reorder))
+        .route("/pipeline-stages/{id}", patch(sales::pipelines::update_stage).delete(sales::pipelines::delete_stage))
+        .route("/opportunities", get(sales::opportunities::list).post(sales::opportunities::create))
+        .route("/opportunities/board", get(sales::opportunities::board))
+        .route(
+            "/opportunities/{id}",
+            get(sales::opportunities::get).patch(sales::opportunities::update).delete(sales::opportunities::delete),
+        )
+        .route("/opportunities/{id}/move", post(sales::opportunities::move_card))
+        .route("/opportunities/{id}/assign", post(sales::opportunities::assign))
+        .route("/quotations", get(sales::quotations::list).post(sales::quotations::create))
+        .route(
+            "/quotations/{id}",
+            get(sales::quotations::get).patch(sales::quotations::update).delete(sales::quotations::delete),
+        )
+        .route("/quotations/{id}/status", post(sales::quotations::set_status))
+        .route("/quotations/{id}/order", post(sales::quotations::convert))
+        .route("/sales-orders", get(sales::orders::list).post(sales::orders::create))
+        .route("/sales-orders/{id}", get(sales::orders::get).patch(sales::orders::update))
+        .route("/sales-orders/{id}/status", post(sales::orders::set_status))
+        .route("/sales-targets", get(sales::targets::list).post(sales::targets::create))
+        .route("/sales-targets/{id}", patch(sales::targets::update).delete(sales::targets::delete));
 
     Router::new()
         .route("/health/live", get(health::live))

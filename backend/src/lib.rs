@@ -25,6 +25,7 @@ pub mod http;
 pub mod internal_auth;
 pub mod mail;
 pub mod rate_limit;
+pub mod sales;
 pub mod telemetry;
 
 pub use http::{AppState, router};

@@ -26,6 +26,8 @@ type I18nValue = {
   setLocale: (l: Locale) => void;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
   formatDateTime: (d: Date) => string;
+  /** Date only, medium style ("17 Dec 2026"). */
+  formatDate: (d: Date) => string;
   /** "3 minutes ago", localised. */
   formatRelative: (d: Date) => string;
 };
@@ -67,6 +69,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       t: (key, vars) => translate(locale, key, vars),
       formatDateTime: (d) =>
         new Intl.DateTimeFormat(intlLocale[locale], { dateStyle: "medium", timeStyle: "medium" }).format(d),
+      formatDate: (d) => new Intl.DateTimeFormat(intlLocale[locale], { dateStyle: "medium" }).format(d),
       formatRelative: (d) => relativeTime(locale, d),
     }),
     [locale, setLocale],

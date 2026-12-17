@@ -34,12 +34,14 @@ const ICONS: Record<ActivityKind, LucideIcon> = {
 export function Timeline({
   leadId,
   customerId,
+  opportunityId,
   canLog,
   nameOf,
   onChanged,
 }: {
   leadId?: string;
   customerId?: string;
+  opportunityId?: string;
   canLog: boolean;
   nameOf: (userId: unknown) => string;
   onChanged?: () => void;
@@ -48,8 +50,8 @@ export function Timeline({
   const { api, active } = useCompany();
   const [filter, setFilter] = useState<"all" | ActivityKind>("all");
   const fetcher = useCallback(
-    () => api<Activity[]>(`/api/v1/crm/timeline${query({ lead_id: leadId, customer_id: customerId, kind: filter === "all" ? undefined : filter })}`),
-    [api, leadId, customerId, filter],
+    () => api<Activity[]>(`/api/v1/crm/timeline${query({ lead_id: leadId, customer_id: customerId, opportunity_id: opportunityId, kind: filter === "all" ? undefined : filter })}`),
+    [api, leadId, customerId, opportunityId, filter],
   );
   const { data, loading, error, reload, setData } = useResource(active ? fetcher : null);
   const [more, setMore] = useState(false);
@@ -72,7 +74,7 @@ export function Timeline({
     try {
       await api("/api/v1/crm/activities", {
         method: "POST",
-        body: { lead_id: leadId, customer_id: customerId, kind, body, occurred_at: when ? new Date(when).toISOString() : undefined },
+        body: { lead_id: leadId, customer_id: customerId, opportunity_id: opportunityId, kind, body, occurred_at: when ? new Date(when).toISOString() : undefined },
       });
       setBody("");
       setWhen("");
@@ -122,7 +124,7 @@ export function Timeline({
     setMore(true);
     try {
       const older = await api<Activity[]>(
-        `/api/v1/crm/timeline${query({ lead_id: leadId, customer_id: customerId, kind: filter === "all" ? undefined : filter, before: last.occurred_at })}`,
+        `/api/v1/crm/timeline${query({ lead_id: leadId, customer_id: customerId, opportunity_id: opportunityId, kind: filter === "all" ? undefined : filter, before: last.occurred_at })}`,
       );
       if (older.length < 50) setExhausted(true);
       setData((prev) => [...(prev ?? []), ...older.filter((o) => !prev?.some((p) => p.id === o.id))]);

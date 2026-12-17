@@ -90,6 +90,14 @@ fn crm_default_sources(locale: &str) -> [&'static str; 6] {
     }
 }
 
+fn sales_default_pipeline(locale: &str) -> (&'static str, [&'static str; 6]) {
+    match locale {
+        "gu" => ("વેચાણ", ["પાત્રતા", "જરૂરિયાત વિશ્લેષણ", "પ્રસ્તાવ", "વાટાઘાટ", "જીત્યા", "ગુમાવ્યા"]),
+        "hi" => ("बिक्री", ["योग्यता", "आवश्यकता विश्लेषण", "प्रस्ताव", "मोलभाव", "जीते", "हारे"]),
+        _ => ("Sales", ["Qualification", "Needs analysis", "Proposal", "Negotiation", "Won", "Lost"]),
+    }
+}
+
 fn is_unique_violation(e: &sqlx::Error) -> bool {
     e.as_database_error().is_some_and(|d| d.code().as_deref() == Some("23505"))
 }
@@ -198,6 +206,13 @@ pub async fn create(
         sqlx::query("SELECT app_seed_crm_defaults($1, $2)")
             .bind(company_id)
             .bind(crm_default_sources(&locale).to_vec())
+            .execute(tx.conn())
+            .await?;
+        let (pipeline, stages) = sales_default_pipeline(&locale);
+        sqlx::query("SELECT app_seed_sales_defaults($1, $2, $3)")
+            .bind(company_id)
+            .bind(pipeline)
+            .bind(stages.to_vec())
             .execute(tx.conn())
             .await?;
         audit::record(

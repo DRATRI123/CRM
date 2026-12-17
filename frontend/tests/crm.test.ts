@@ -15,6 +15,7 @@ const activity = (over: Partial<Activity>): Activity => ({
   author_name: null,
   lead_id: "l",
   customer_id: null,
+  opportunity_id: null,
   edited: false,
   version: 1,
   can_edit: false,
@@ -65,5 +66,16 @@ describe("crm helpers", () => {
   it("lists the CRM screens in navigation", () => {
     const crm = navigation.find((s) => s.label === "nav.section.crm");
     expect(crm?.items.map((i) => i.href)).toEqual(["/crm", "/crm/leads", "/crm/customers", "/crm/settings"]);
+  });
+});
+
+describe("sales timeline events", () => {
+  it("describes opportunity and document events", () => {
+    expect(eventMessage(activity({ lead_id: null, opportunity_id: "o", event: "created" }), () => "", (s) => s).key).toBe("crm.event.opportunityCreated");
+    expect(eventMessage(activity({ event: "lost", data: { reason: "Price" } }), () => "", (s) => s)).toEqual({ key: "crm.event.lostBecause", vars: { reason: "Price" } });
+    expect(eventMessage(activity({ event: "quote_sent", data: { number: "Q-2026-0001" } }), () => "", (s) => s)).toEqual({
+      key: "crm.event.quote_sent",
+      vars: { number: "Q-2026-0001" },
+    });
   });
 });
