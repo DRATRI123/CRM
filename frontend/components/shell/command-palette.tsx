@@ -8,19 +8,21 @@ import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/cn";
 import { filterCommands, type Command } from "@/lib/commands";
 import { LOCALES, useI18n } from "@/lib/i18n";
-import { navigation } from "@/lib/navigation";
+import { useCompany } from "@/lib/company";
+import { visibleNavigation } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
   const { t, setLocale } = useI18n();
   const { toggle, resolved } = useTheme();
+  const { can, companies, active: activeCompany, switchTo } = useCompany();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const commands = useMemo<Command[]>(() => {
-    const nav: Command[] = navigation.flatMap((s) =>
+    const nav: Command[] = visibleNavigation(can).flatMap((s) =>
       s.items.map((i) => ({
         id: `nav:${i.href}`,
         group: "navigate" as const,
@@ -45,8 +47,17 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         run: () => setLocale(l),
       })),
     ];
-    return [...nav, ...prefs];
-  }, [t, router, toggle, resolved, setLocale]);
+    const switchers: Command[] = companies
+      .filter((c) => c.company_id !== activeCompany?.company_id)
+      .map((c) => ({
+        id: `company:${c.company_id}`,
+        group: "companies" as const,
+        label: t("palette.switchTo", { name: c.company_name }),
+        keywords: ["company", "switch", c.company_slug],
+        run: () => switchTo(c.company_id),
+      }));
+    return [...nav, ...switchers, ...prefs];
+  }, [t, router, toggle, resolved, setLocale, can, companies, activeCompany, switchTo]);
 
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
 
@@ -120,7 +131,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               <li key={c.id} role="presentation">
                 {header && (
                   <div className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-wider text-ink-subtle uppercase">
-                    {t(c.group === "navigate" ? "palette.group.navigate" : "palette.group.preferences")}
+                    {t(`palette.group.${c.group}`)}
                   </div>
                 )}
                 <div

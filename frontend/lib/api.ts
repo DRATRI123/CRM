@@ -165,3 +165,149 @@ export type LoginEvent = {
   occurred_at: string;
 };
 export type TotpEnrollment = { secret: string; otpauth_url: string; qr_png_base64: string };
+
+/* ---- Companies & organisation ---- */
+
+export type Scope = "own" | "team" | "department" | "branch" | "company";
+export type MyAccess = {
+  company_id: string;
+  membership_id: string;
+  is_owner: boolean;
+  branch_id: string | null;
+  department_id: string | null;
+  permissions: { key: string; scopes: Scope[] }[];
+};
+export type CreatedCompany = { id: string; name: string; slug: string };
+export type OwnedCompany = {
+  company_id: string;
+  name: string;
+  slug: string;
+  logo_url: string | null;
+  brand_color: string | null;
+  created_at: string;
+  members: number;
+  branches: number;
+  departments: number;
+  pending_invitations: number;
+};
+export type Address = Partial<Record<"line1" | "line2" | "city" | "state" | "postal_code" | "country", string>>;
+export type CompanyProfile = {
+  id: string;
+  name: string;
+  legal_name: string | null;
+  slug: string;
+  registration_number: string | null;
+  tax_id: string | null;
+  email: string | null;
+  phone: string | null;
+  website: string | null;
+  logo_url: string | null;
+  brand_color: string | null;
+  timezone: string;
+  currency: string;
+  locale: "en" | "gu" | "hi";
+  address: Address;
+  status: string;
+  created_at: string;
+  version: number;
+};
+export type Branch = {
+  id: string;
+  name: string;
+  code: string;
+  is_headquarters: boolean;
+  email: string | null;
+  phone: string | null;
+  timezone: string | null;
+  address: Address;
+  status: "active" | "inactive";
+  member_count: number;
+  department_count: number;
+  created_at: string;
+  version: number;
+};
+export type Department = {
+  id: string;
+  name: string;
+  code: string;
+  branch_id: string | null;
+  branch_name: string | null;
+  parent_id: string | null;
+  member_count: number;
+  created_at: string;
+  version: number;
+};
+export type RoleAssignment = {
+  role_id: string;
+  role_name?: string | null;
+  branch_id?: string | null;
+  department_id?: string | null;
+};
+export type Member = {
+  id: string;
+  user_id: string;
+  full_name: string;
+  display_name: string | null;
+  email: string;
+  avatar_url: string | null;
+  status: "active" | "suspended" | "left";
+  is_owner: boolean;
+  job_title: string | null;
+  employee_code: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
+  department_id: string | null;
+  department_name: string | null;
+  reports_to_id: string | null;
+  reports_to_name: string | null;
+  joined_on: string | null;
+  roles: RoleAssignment[];
+  version: number;
+};
+export type Role = {
+  id: string;
+  name: string;
+  description: string | null;
+  template_key: string | null;
+  is_system: boolean;
+  member_count: number;
+  permission_count: number;
+  assignable: boolean;
+};
+export type Invitation = {
+  id: string;
+  email: string;
+  role_id: string | null;
+  role_name: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
+  department_id: string | null;
+  department_name: string | null;
+  job_title: string | null;
+  status: "pending" | "accepted" | "revoked" | "expired";
+  invited_by_name: string | null;
+  expires_at: string;
+  created_at: string;
+  accepted_at: string | null;
+};
+export type InvitationPreview = {
+  company_name: string;
+  company_logo_url: string | null;
+  email: string;
+  inviter_name: string | null;
+  status: Invitation["status"];
+  expires_at: string;
+};
+export type AuditEntry = {
+  id: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  actor_type: "user" | "system" | "service";
+  changes: Record<string, unknown>;
+  ip_address: string | null;
+  request_id: string | null;
+  occurred_at: string;
+};

@@ -11,7 +11,7 @@ use std::{sync::Arc, time::Duration};
 use axum::{
     Router,
     http::{HeaderName, HeaderValue, Method, StatusCode, header},
-    routing::{delete, get, post},
+    routing::{delete, get, patch, post, put},
 };
 use sqlx::PgPool;
 use tower_http::{
@@ -21,7 +21,7 @@ use tower_http::{
     timeout::TimeoutLayer,
 };
 
-use crate::{auth, config::Config, error::AppError, mail::Mailer, rate_limit::RateLimiter};
+use crate::{auth, company, config::Config, error::AppError, mail::Mailer, rate_limit::RateLimiter};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -62,7 +62,24 @@ pub fn router(state: AppState) -> Router {
         .route("/me/sessions", get(auth::account::list_sessions))
         .route("/me/sessions/revoke-others", post(auth::account::revoke_other_sessions))
         .route("/me/sessions/{id}", delete(auth::account::revoke_session))
-        .route("/me/login-history", get(auth::account::login_history));
+        .route("/me/login-history", get(auth::account::login_history))
+        .route("/companies", post(company::provision::create))
+        .route("/owner/overview", get(company::provision::owner_overview))
+        .route("/company", get(company::profile::get).patch(company::profile::update))
+        .route("/company/access", get(company::provision::my_access))
+        .route("/branches", get(company::branches::list).post(company::branches::create))
+        .route("/branches/{id}", patch(company::branches::update).delete(company::branches::delete))
+        .route("/departments", get(company::departments::list).post(company::departments::create))
+        .route("/departments/{id}", patch(company::departments::update).delete(company::departments::delete))
+        .route("/members", get(company::members::list))
+        .route("/members/{id}", patch(company::members::update).delete(company::members::remove))
+        .route("/members/{id}/roles", put(company::members::set_roles))
+        .route("/roles", get(company::roles::list))
+        .route("/invitations", get(company::invitations::list).post(company::invitations::create))
+        .route("/invitations/preview", get(company::invitations::preview))
+        .route("/invitations/accept", post(company::invitations::accept))
+        .route("/invitations/{id}", delete(company::invitations::revoke))
+        .route("/audit-logs", get(company::audit_log::list));
 
     Router::new()
         .route("/health/live", get(health::live))

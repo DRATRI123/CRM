@@ -94,7 +94,7 @@ pub struct UpdateProfile {
     pub timezone: Option<String>,
 }
 
-fn valid_timezone(tz: &str) -> bool {
+pub(crate) fn valid_timezone(tz: &str) -> bool {
     tz.len() <= 64
         && tz.split('/').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "_-+".contains(c)))
         && tz.chars().next().is_some_and(|c| c.is_ascii_uppercase())

@@ -125,7 +125,7 @@ function LoginForm() {
       </Button>
       <p className="text-center text-[13px] text-ink-muted">
         {t("auth.login.noAccount")}{" "}
-        <Link href="/register" className="font-medium text-accent hover:underline">
+        <Link href={next === "/" ? "/register" : `/register?next=${encodeURIComponent(next)}`} className="font-medium text-accent hover:underline">
           {t("auth.login.createAccount")}
         </Link>
       </p>

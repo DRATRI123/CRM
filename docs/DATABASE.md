@@ -61,11 +61,21 @@ All auth tables are **per-user** (no `company_id`) and protected by an `own_rows
 | `password_reset_tokens` | Single-use, 60-minute, SHA-256 stored; consuming one revokes all sessions. |
 | `auth_lookup_user()`, `auth_register_user()`, `auth_find_refresh_token()`, `auth_find_reset_token()` | The pre-authentication lookups described above. |
 
+## Implemented (Phase 3 — companies & organisation)
+
+| Object | Purpose |
+|---|---|
+| `role_templates`, `role_template_permissions` | Global (non-tenant) blueprints for the system roles *Admin*, *Manager* and *Employee*, copied into every new company. |
+| `company_invitations` | Tenant table (RLS): email, optional role / branch / department, SHA-256 token hash, 7-day expiry, status `pending/accepted/revoked`; one pending invite per email per company. |
+| `app_scope_permits(filter, owner, branch, department)` | Immutable SQL predicate used by list endpoints so row-level scope (own/team/department/branch/company, plus branch/department-limited assignments) is enforced **in SQL**, not after fetching. |
+| `provision_company()` | `SECURITY DEFINER`: creates the company, its head-office branch, the caller's owner membership and the system roles in one transaction. |
+| `invitation_preview()`, `accept_invitation()` | `SECURITY DEFINER`: look up an invitation by token hash before the invitee belongs to the company; acceptance checks expiry and email, creates or reactivates the membership, assigns the role and writes an audit row. |
+| `owner_overview()` | `SECURITY DEFINER`: per-company counts for every company the caller owns (portfolio dashboard). |
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 3 Companies | `provision_company()` function (creates company + owner membership + system roles atomically), `company_invitations` |
 | 4 HR | `employee_profiles`, `employee_documents`, `emergency_contacts`, `compensation` (encrypted columns), `attendance`, `leave_types`, `leave_requests`, `holidays`, `shifts`, `performance_reviews`, `record_shares` |
 | 5 CRM | `customers`, `contacts`, `addresses`, `leads`, `lead_sources`, `activities` (polymorphic timeline), `notes`, `tags` |
 | 6 Sales & tasks | `pipelines`, `pipeline_stages`, `opportunities`, `quotations` + lines, `sales_orders` + lines, `sales_targets`, `commissions`, `projects`, `milestones`, `tasks` (+ dependencies, checklists, recurrence), `time_entries`, `comments`, `attachments` |

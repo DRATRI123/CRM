@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/cn";
 import { LOCALES, useI18n, type Locale } from "@/lib/i18n";
-import { activeHref, navigation } from "@/lib/navigation";
+import { useCompany } from "@/lib/company";
+import { activeHref, visibleNavigation } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
 
 import { CommandPalette } from "./command-palette";
+import { CompanySwitcher } from "./company-switcher";
 import { UserMenu } from "./user-menu";
 
 const SIDEBAR_KEY = "crm.sidebar.collapsed";
@@ -42,9 +44,10 @@ function Logo({ compact }: { compact: boolean }) {
 function SidebarNav({ compact, onNavigate }: { compact: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { t } = useI18n();
+  const { can } = useCompany();
   return (
     <nav className="flex flex-col gap-5">
-      {navigation.map((section) => (
+      {visibleNavigation(can).map((section) => (
         <div key={section.label}>
           {!compact && (
             <div className="mb-1.5 px-2.5 text-[11px] font-medium tracking-wider text-ink-subtle uppercase">
@@ -123,11 +126,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           collapsed ? "w-[60px]" : "w-[248px]",
         )}
       >
-        <div className={cn("mb-6 px-1", collapsed && "flex justify-center px-0")}>
+        <div className={cn("mb-4 px-1", collapsed && "flex justify-center px-0")}>
           <Logo compact={collapsed} />
         </div>
-        <SidebarNav compact={collapsed} />
-        <div className="mt-auto flex justify-end">
+        <div className="mb-5">
+          <CompanySwitcher compact={collapsed} />
+        </div>
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+          <SidebarNav compact={collapsed} />
+        </div>
+        <div className="flex justify-end pt-2">
           <Button variant="ghost" size="icon" onClick={toggleCollapsed} aria-label={t("shell.toggleSidebar")} title="⌘\">
             <PanelLeft className="size-4" />
           </Button>
@@ -139,13 +147,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 bg-ink/30" onClick={() => setMobileOpen(false)} aria-hidden />
           <aside className="animate-pop-in absolute inset-y-0 left-0 flex w-[280px] flex-col bg-canvas px-3 py-4 shadow-pop">
-            <div className="mb-6 flex items-center justify-between px-1">
+            <div className="mb-4 flex items-center justify-between px-1">
               <Logo compact={false} />
               <Button variant="ghost" size="icon" onClick={() => setMobileOpen(false)} aria-label={t("shell.closeMenu")}>
                 <X className="size-4" />
               </Button>
             </div>
-            <SidebarNav compact={false} onNavigate={() => setMobileOpen(false)} />
+            <div className="mb-5">
+              <CompanySwitcher compact={false} onNavigate={() => setMobileOpen(false)} />
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <SidebarNav compact={false} onNavigate={() => setMobileOpen(false)} />
+            </div>
           </aside>
         </div>
       )}

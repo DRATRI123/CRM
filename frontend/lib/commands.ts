@@ -1,6 +1,6 @@
 export type Command = {
   id: string;
-  group: "navigate" | "preferences";
+  group: "navigate" | "companies" | "preferences";
   label: string;
   keywords: string[];
   run: () => void;

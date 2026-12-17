@@ -10,6 +10,7 @@ use crate::{
 
 use super::{health, meta};
 use crate::auth::{account, mfa, routes as auth_routes, session};
+use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
 use utoipa::{
     Modify,
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
@@ -43,6 +44,12 @@ impl Modify for BearerAuth {
         mfa::setup, mfa::confirm, mfa::disable, mfa::regenerate_recovery_codes,
         account::me, account::update_me, account::change_password, account::list_sessions,
         account::revoke_session, account::revoke_other_sessions, account::login_history,
+        provision::create, provision::owner_overview, provision::my_access, profile::get, profile::update,
+        branches::list, branches::create, branches::update, branches::delete,
+        departments::list, departments::create, departments::update, departments::delete,
+        members::list, members::update, members::remove, members::set_roles, roles::list,
+        invitations::list, invitations::create, invitations::revoke, invitations::preview, invitations::accept,
+        audit_log::list,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -53,12 +60,20 @@ impl Modify for BearerAuth {
         mfa::PasswordRequest, account::UserProfile, account::MembershipSummary, account::Me, account::UpdateProfile,
         account::ChangePassword, account::SessionInfo, account::SessionList, account::RevokedCount,
         account::LoginEvent, account::LoginEventList,
+        provision::CreateCompany, provision::CreatedCompany, provision::OwnedCompany, provision::MyAccess,
+        provision::PermissionAccess, profile::CompanyProfile, profile::UpdateCompany,
+        branches::Branch, branches::BranchInput, departments::Department, departments::DepartmentInput,
+        members::Member, members::RoleAssignment, members::UpdateMember, members::SetRoles, roles::Role,
+        invitations::Invitation, invitations::CreateInvitation, invitations::InvitationPreview,
+        invitations::AcceptInvitation, invitations::Accepted, audit_log::AuditEntry,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),
         (name = "meta", description = "Service metadata"),
         (name = "auth", description = "Sign-up, sign-in, sessions, MFA, password reset"),
         (name = "account", description = "The signed-in user's own account"),
+        (name = "companies", description = "Creating companies, the active company and the owner overview"),
+        (name = "organisation", description = "Branches, departments, members, roles, invitations, audit log"),
     )
 )]
 pub struct ApiDoc;

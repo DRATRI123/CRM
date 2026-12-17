@@ -4,6 +4,7 @@
 //! * [`config`]    typed environment configuration
 //! * [`db`]        pools, migrations and tenant-scoped (RLS) transactions
 //! * [`auth`]      identity, sessions, MFA, password reset
+//! * [`company`]   companies, branches, departments, members, invitations
 //! * [`authz`]     permission catalog and RBAC/ABAC evaluation
 //! * [`audit`]     append-only audit trail
 //! * [`http`]      router, middleware, OpenAPI
@@ -13,6 +14,7 @@
 pub mod audit;
 pub mod auth;
 pub mod authz;
+pub mod company;
 pub mod config;
 pub mod crypto;
 pub mod db;

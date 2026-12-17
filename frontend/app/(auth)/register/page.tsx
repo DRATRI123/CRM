@@ -1,27 +1,37 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Alert, Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { useAuth } from "@/lib/auth";
+import { safeNext, useAuth } from "@/lib/auth";
 import { fieldMessage, toFormErrors, type FormErrors } from "@/lib/form";
 import { useI18n } from "@/lib/i18n";
 
 export default function RegisterPage() {
+  return (
+    <Suspense>
+      <RegisterForm />
+    </Suspense>
+  );
+}
+
+function RegisterForm() {
   const { t, locale } = useI18n();
   const { register, status } = useAuth();
   const router = useRouter();
-  const [form, setForm] = useState({ full_name: "", email: "", password: "" });
+  const params = useSearchParams();
+  const next = safeNext(params.get("next"));
+  const [form, setForm] = useState({ full_name: "", email: params.get("email") ?? "", password: "" });
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({ fields: {} });
 
   useEffect(() => {
-    if (status === "authenticated") router.replace("/");
-  }, [status, router]);
+    if (status === "authenticated") router.replace(next);
+  }, [status, router, next]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -64,7 +74,7 @@ export default function RegisterPage() {
       </Button>
       <p className="text-center text-[13px] text-ink-muted">
         {t("auth.register.haveAccount")}{" "}
-        <Link href="/login" className="font-medium text-accent hover:underline">
+        <Link href={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`} className="font-medium text-accent hover:underline">
           {t("auth.login.submit")}
         </Link>
       </p>

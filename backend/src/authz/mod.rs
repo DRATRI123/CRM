@@ -152,6 +152,33 @@ impl AccessDecision {
         matches!(self, AccessDecision::Allowed(_))
     }
 
+    /// The decision as the JSON argument of the SQL function
+    /// `app_scope_permits(filter, owner, branch, department)`, so list
+    /// queries can return only rows this decision reaches. `Denied` becomes
+    /// an empty array, which matches nothing.
+    pub fn scope_filter(&self, who: &Principal) -> serde_json::Value {
+        let AccessDecision::Allowed(coverages) = self else { return serde_json::Value::Array(vec![]) };
+        let entries = coverages
+            .iter()
+            .map(|c| {
+                let users: Vec<Uuid> = match c.scope {
+                    Scope::Own => vec![who.user_id],
+                    Scope::Team => std::iter::once(who.user_id).chain(who.team_user_ids.iter().copied()).collect(),
+                    _ => vec![],
+                };
+                serde_json::json!({
+                    "scope": c.scope,
+                    "restrict_branch": c.branch_id,
+                    "restrict_department": c.department_id,
+                    "home_branch": c.branch_id.or(who.branch_id),
+                    "home_department": c.department_id.or(who.department_id),
+                    "users": users,
+                })
+            })
+            .collect();
+        serde_json::Value::Array(entries)
+    }
+
     /// Does any coverage reach this record?
     pub fn permits(&self, who: &Principal, record: &RecordAttrs) -> bool {
         let AccessDecision::Allowed(coverages) = self else { return false };
