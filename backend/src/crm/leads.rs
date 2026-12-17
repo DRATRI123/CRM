@@ -1,6 +1,8 @@
 //! Leads: capture, search, assignment, status, scoring and conversion
 //! into a customer.
 
+use std::collections::HashMap;
+
 use axum::{
     Json,
     extract::{Path, Query},
@@ -11,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+
+use crate::custom::{entity, records::RefLabel};
 
 use super::{
     Parent, check_source, clean_money, clean_phone, clean_tags, currency_or_default, find_duplicates, lead_attrs,
@@ -63,6 +67,14 @@ pub struct Lead {
     pub converted_customer_id: Option<Uuid>,
     pub converted_at: Option<DateTime<Utc>>,
     pub last_activity_at: Option<DateTime<Utc>>,
+    /// Values of the company's custom fields, by field key.
+    #[schema(value_type = Object)]
+    pub custom_data: Value,
+    /// Labels of the users, customers and records custom values link to
+    /// (single-record responses only).
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub custom_refs: HashMap<Uuid, RefLabel>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub version: i32,
@@ -78,7 +90,7 @@ const SELECT: &str = "SELECT l.id, l.full_name, l.company_name, l.title, l.email
         s.name AS source_name, l.status, l.score, l.estimated_value::text AS estimated_value,
         l.currency::text AS currency, l.tags, l.address, l.description, l.lost_reason, l.owner_user_id,
         coalesce(u.display_name, u.full_name) AS owner_name, l.branch_id, b.name AS branch_name, l.department_id,
-        l.converted_customer_id, l.converted_at, l.last_activity_at, l.created_at, l.updated_at, l.version
+        l.converted_customer_id, l.converted_at, l.last_activity_at, l.custom_data, l.created_at, l.updated_at, l.version
    FROM leads l
    LEFT JOIN lead_sources s ON s.id = l.source_id
    LEFT JOIN users u ON u.id = l.owner_user_id
@@ -103,6 +115,7 @@ async fn load(ctx: &mut CompanyCtx, id: Uuid) -> AppResult<Lead> {
         .await?
         .ok_or(AppError::NotFound)?;
     annotate(ctx, &mut l);
+    l.custom_refs = entity::refs(ctx, "lead", &l.custom_data).await?;
     Ok(l)
 }
 
@@ -118,6 +131,9 @@ pub struct LeadQuery {
     pub tag: Option<String>,
     /// `recent` (default), `score`, `name`, `activity` or `value`.
     pub sort: Option<String>,
+    /// Conditions on custom fields as a JSON list, e.g.
+    /// `[{"field":"region","op":"eq","value":"west"}]`.
+    pub custom: Option<String>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
 }
@@ -169,7 +185,9 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<LeadQuery>) -> AppResult<
           AND ($5::uuid IS NULL OR l.source_id = $5)
           AND ($6::uuid IS NULL OR l.owner_user_id = $6)
           AND (NOT $7 OR l.owner_user_id IS NULL)
-          AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM unnest(l.tags) t WHERE lower(t) = lower($8)))";
+          AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM unnest(l.tags) t WHERE lower(t) = lower($8)))
+          AND ($9::uuid[] IS NULL OR l.id = ANY($9))";
+    let custom_ids = entity::filter_ids(&mut ctx, "lead", q.custom.as_deref()).await?;
     let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM leads l WHERE {wh}"))
         .bind(&filter_json)
         .bind(&pattern)
@@ -179,9 +197,10 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<LeadQuery>) -> AppResult<
         .bind(owner)
         .bind(unassigned)
         .bind(tag)
+        .bind(&custom_ids)
         .fetch_one(ctx.tx.conn())
         .await?;
-    let mut rows: Vec<Lead> = sqlx::query_as(&format!("{SELECT} WHERE {wh} ORDER BY {order} LIMIT $9 OFFSET $10"))
+    let mut rows: Vec<Lead> = sqlx::query_as(&format!("{SELECT} WHERE {wh} ORDER BY {order} LIMIT $10 OFFSET $11"))
         .bind(&filter_json)
         .bind(&pattern)
         .bind(status)
@@ -190,6 +209,7 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<LeadQuery>) -> AppResult<
         .bind(owner)
         .bind(unassigned)
         .bind(tag)
+        .bind(&custom_ids)
         .bind(per_page)
         .bind(offset)
         .fetch_all(ctx.tx.conn())
@@ -242,6 +262,11 @@ pub struct CreateLead {
     /// Create even though a lead or customer has the same email or phone.
     #[serde(default)]
     pub allow_duplicate: bool,
+    /// Custom field values by key (`null` clears one). On create, required
+    /// custom fields must be given.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub custom: Option<Map<String, Value>>,
 }
 
 fn opt(field: &str, v: &Option<String>, max: usize) -> AppResult<Option<String>> {
@@ -287,10 +312,12 @@ pub async fn create(
         ));
     }
 
+    let custom =
+        entity::apply(&mut ctx, "lead", &json!({}), Some(&req.custom.clone().unwrap_or_default()), None).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO leads (company_id, full_name, company_name, title, email, phone, source_id, estimated_value,
-                            currency, tags, address, description, owner_user_id, branch_id, department_id, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
+                            currency, tags, address, description, owner_user_id, branch_id, department_id, created_by, custom_data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id",
     )
     .bind(ctx.company_id())
     .bind(&full_name)
@@ -308,6 +335,7 @@ pub async fn create(
     .bind(branch_id)
     .bind(department_id)
     .bind(ctx.user.user_id)
+    .bind(&custom)
     .fetch_one(ctx.tx.conn())
     .await?;
     log_event(&mut ctx, Parent::Lead(id), "created", "Lead created", json!({})).await?;
@@ -360,6 +388,11 @@ pub struct UpdateLead {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(value_type = Option<String>)]
     pub lost_reason: Option<Option<String>>,
+    /// Custom field values to change, by key (`null` clears one); keys
+    /// left out keep their values.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub custom: Option<Map<String, Value>>,
 }
 
 fn opt2(field: &str, v: &Option<Option<String>>, current: &Option<String>, max: usize) -> AppResult<Option<String>> {
@@ -439,7 +472,9 @@ pub async fn update(
     let lost_reason =
         if status == "lost" { opt2("lost_reason", &req.lost_reason, &cur.lost_reason, 500)? } else { None };
 
+    let custom = entity::apply(&mut ctx, "lead", &cur.custom_data, req.custom.as_ref(), Some(id)).await?;
     let mut changes = Map::new();
+    diff(&mut changes, "custom", cur.custom_data.clone(), custom.clone());
     diff(&mut changes, "full_name", json!(cur.full_name), json!(full_name));
     diff(&mut changes, "company_name", json!(cur.company_name), json!(company_name));
     diff(&mut changes, "title", json!(cur.title), json!(title));
@@ -460,7 +495,7 @@ pub async fn update(
     let n = sqlx::query(
         "UPDATE leads SET full_name = $3, company_name = $4, title = $5, email = $6, phone = $7, source_id = $8,
                 status = $9, estimated_value = $10::numeric, currency = $11, tags = $12, address = $13,
-                description = $14, lost_reason = $15
+                description = $14, lost_reason = $15, custom_data = $16
           WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -478,6 +513,7 @@ pub async fn update(
     .bind(&address)
     .bind(&description)
     .bind(&lost_reason)
+    .bind(&custom)
     .execute(ctx.tx.conn())
     .await?
     .rows_affected();

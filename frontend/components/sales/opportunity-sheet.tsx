@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
+import { CustomFieldsSection, useCustomForm, useEntityFields } from "@/components/custom/entity-fields";
 import { OwnerSelect } from "@/components/crm/owner-select";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -63,9 +64,12 @@ export function OpportunitySheet({
   const [key, setKey] = useState<string>();
   const [errors, setErrors] = useState<FormErrors>({ fields: {} });
   const [busy, setBusy] = useState(false);
+  const fieldsDef = useEntityFields("opportunity");
+  const custom = useCustomForm(fieldsDef);
   const k = open ? (opportunity ? `${opportunity.id}:${opportunity.version}` : `new:${preset?.stage_id ?? ""}:${preset?.customer?.id ?? ""}`) : undefined;
   if (k !== key) {
     setKey(k);
+    custom.reset(opportunity ?? null);
     setForm(initial());
     setErrors({ fields: {} });
   }
@@ -89,6 +93,7 @@ export function OpportunitySheet({
               amount: form.amount || "0",
               expected_close_date: form.expected_close_date || null,
               description: form.description,
+              custom: custom.patch(),
             },
           })
         : await api<Opportunity>("/api/v1/opportunities", {
@@ -102,6 +107,7 @@ export function OpportunitySheet({
               expected_close_date: form.expected_close_date || undefined,
               description: form.description,
               owner_user_id: canAssign ? form.owner_user_id : undefined,
+              custom: custom.patch(),
             },
           });
       onSaved(saved);
@@ -176,6 +182,9 @@ export function OpportunitySheet({
             className="w-full resize-y rounded-md border border-border bg-surface-raised px-3 py-2 text-[13.5px] leading-6 outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
           />
         </Field>
+        <div className="sm:col-span-2">
+          <CustomFieldsSection def={fieldsDef} form={custom} errors={errors.fields} members={members} idPrefix="o-cf" />
+        </div>
       </form>
     </Dialog>
   );

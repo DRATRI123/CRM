@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import Link from "next/link";
 import { CalendarClock, CheckSquare, Lock, MessageSquare, Repeat } from "lucide-react";
 
@@ -59,7 +61,7 @@ export function TaskMeta({ task, showProject = true }: { task: Task; showProject
 }
 
 /** A task as a row in a list. */
-export function TaskRow({ task, showProject = true }: { task: Task; showProject?: boolean }) {
+export function TaskRow({ task, showProject = true, extra }: { task: Task; showProject?: boolean; extra?: ReactNode }) {
   const { t } = useI18n();
   return (
     <li className="relative flex items-start gap-3 px-4 py-3 hover:bg-surface-sunken/60 sm:px-5">
@@ -74,6 +76,7 @@ export function TaskRow({ task, showProject = true }: { task: Task; showProject?
         <div className="mt-1.5">
           <TaskMeta task={task} showProject={showProject} />
         </div>
+        {extra}
       </div>
       {task.assignee_name ? (
         <MemberAvatar name={task.assignee_name} seed={task.assignee_user_id ?? task.assignee_name} size="sm" />

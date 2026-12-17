@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Building, ChevronRight, Plus, Search, UserRound, Users } from "lucide-react";
 
+import { CustomListControls, CustomRowValues, useCustomListState } from "@/components/custom/entity-fields";
 import { CustomerSheet } from "@/components/crm/customer-sheet";
 import { useMembers, useSources, useTagSuggestions } from "@/components/crm/hooks";
 import { Pager } from "@/components/crm/pager";
@@ -46,15 +47,16 @@ function CustomersList() {
     const h = setTimeout(() => setDebounced(q.trim()), 250);
     return () => clearTimeout(h);
   }, [q]);
-  useEffect(() => setPage(1), [debounced, kind, status, mine, tag, segment, sort]);
+  const cl = useCustomListState("customer");
+  useEffect(() => setPage(1), [debounced, kind, status, mine, tag, segment, sort, cl.param]);
 
   const allowed = can("crm.customers.view");
   const fetcher = useCallback(
     () =>
       api<Paged<Customer>>(
-        `/api/v1/customers${query({ q: debounced, kind, status, owner: mine ? "me" : undefined, tag, segment_id: segment, sort, page, per_page: PER_PAGE })}`,
+        `/api/v1/customers${query({ q: debounced, kind, status, owner: mine ? "me" : undefined, tag, segment_id: segment, sort, custom: cl.param, page, per_page: PER_PAGE })}`,
       ),
-    [api, debounced, kind, status, mine, tag, segment, sort, page],
+    [api, debounced, kind, status, mine, tag, segment, sort, cl.param, page],
   );
   const customers = useResource(active && allowed ? fetcher : null);
   const segFetcher = useCallback(() => api<Segment[]>("/api/v1/segments"), [api]);
@@ -62,7 +64,7 @@ function CustomersList() {
   const sources = useSources();
   const { members } = useMembers();
   const tags = useTagSuggestions();
-  const filtered = !!(debounced || kind || tag || segment || mine || status !== "active");
+  const filtered = !!(debounced || kind || tag || segment || mine || cl.param || status !== "active");
 
   return (
     <>
@@ -149,6 +151,7 @@ function CustomersList() {
                 <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={mine} onChange={(e) => setMine(e.target.checked)} />
                 {t("crm.filter.mine")}
               </label>
+              <CustomListControls state={cl} members={members} />
             </div>
           </div>
 
@@ -191,6 +194,7 @@ function CustomersList() {
                                 {c.status === "inactive" && <Badge>{t("crm.customer.inactive")}</Badge>}
                               </div>
                               <div className="truncate text-[12.5px] text-ink-subtle">{[c.city, c.industry, ...c.tags.slice(0, 2)].filter(Boolean).join(" · ") || t(`crm.kind.${c.kind}`)}</div>
+                              <CustomRowValues columns={cl.columns} data={c.custom_data} members={members} className="mt-1" />
                             </div>
                           </div>
                           <div className="col-start-1 min-w-0 pl-12 text-[13px] md:col-start-auto md:pl-0">

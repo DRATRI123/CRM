@@ -504,3 +504,291 @@ async fn modules_fields_records_and_views() {
     let r = get(&app, &format!("/api/v1/custom/records/{gir}"), &stranger, co2).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
+
+/// Phase 7b: the same field engine on built-in records.
+#[tokio::test]
+async fn custom_fields_on_built_in_records() {
+    let Some(app) = common::app().await else { return };
+    let (_, owner, _) = app.signup(PW).await;
+    let co = new_company(&app, &owner).await;
+    let emp = join(&app, &owner, co, "employee").await;
+    let field = |label: &str, t: &str, extra: Value| {
+        let mut b = json!({ "label": label, "field_type": t });
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+
+    // Nothing defined yet: forms get an empty definition, values are refused.
+    let r = get(&app, "/api/v1/custom/entities/customer", &emp.token, co).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["fields"], json!([]));
+    assert_eq!(r.body["can_manage"], false);
+    assert_eq!(get(&app, "/api/v1/custom/entities/vendor", &owner, co).await.status, StatusCode::NOT_FOUND);
+    let r = post(
+        &app,
+        "/api/v1/customers",
+        &owner,
+        co,
+        json!({ "kind": "business", "display_name": "Gir Farms", "custom": { "region": "west" } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+
+    // Employees cannot add fields; builders address the entity by name.
+    let r = post(&app, "/api/v1/custom/modules/customer/fields", &emp.token, co, field("Region", "select", json!({})))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let choices = json!({ "choices": [{ "label": "West" }, { "label": "North" }] });
+    let r = post(
+        &app,
+        "/api/v1/custom/modules/customer/fields",
+        &owner,
+        co,
+        field("Region", "select", json!({ "required": true, "options": choices })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["entity"], "customer");
+    for (label, t, extra) in [
+        ("GSTIN", "text", json!({ "key": "gstin", "is_unique": true })),
+        ("Credit limit", "currency", json!({ "key": "limit" })),
+        ("Credit days", "number", json!({ "key": "days", "options": { "decimals": 0 } })),
+        ("Exposure", "formula", json!({ "key": "exposure", "options": { "formula": "limit * days / 30" } })),
+    ] {
+        let r = post(&app, "/api/v1/custom/modules/customer/fields", &owner, co, field(label, t, extra)).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{label}: {:?}", r.body);
+    }
+    // Built-in types keep their identity and only expose layout.
+    let m = get(&app, "/api/v1/custom/modules/customer", &owner, co).await.body;
+    let r = send(
+        &app,
+        Method::PATCH,
+        "/api/v1/custom/modules/customer",
+        &owner,
+        co,
+        json!({ "version": m["version"], "name": "Client" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+    let layout =
+        json!([{ "title": "Billing", "columns": 2, "fields": ["region", "gstin", "limit", "days", "exposure"] }]);
+    let r = send(
+        &app,
+        Method::PATCH,
+        "/api/v1/custom/modules/customer",
+        &owner,
+        co,
+        json!({ "version": m["version"], "layout": layout }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(
+        call(&app, Method::DELETE, "/api/v1/custom/modules/customer", &owner, co, None).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(get(&app, "/api/v1/custom/modules/customer/records", &owner, co).await.status, StatusCode::NOT_FOUND);
+    let r = post(
+        &app,
+        "/api/v1/custom/modules",
+        &owner,
+        co,
+        json!({ "name": "Lead", "plural_name": "Lead", "key": "lead" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "entity names are reserved");
+    let list = get(&app, "/api/v1/custom/modules", &owner, co).await.body;
+    assert_eq!(list["data"], json!([]), "entity modules stay out of the module list");
+    let counts: Vec<(String, i64)> = list["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["entity"].as_str().unwrap().to_owned(), e["field_count"].as_i64().unwrap()))
+        .collect();
+    assert!(counts.contains(&("customer".into(), 5)) && counts.contains(&("lead".into(), 0)), "{counts:?}");
+
+    // The definition reaches anyone who edits customers.
+    let def = get(&app, "/api/v1/custom/entities/customer", &emp.token, co).await.body;
+    assert_eq!(def["fields"].as_array().unwrap().len(), 5);
+    assert_eq!(def["layout"][0]["title"], "Billing");
+
+    // Required, typed, derived and unique values on create.
+    let r =
+        post(&app, "/api/v1/customers", &owner, co, json!({ "kind": "business", "display_name": "Gir Farms" })).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body.to_string().contains("custom.region"), "{:?}", r.body);
+    let mk = |name: &str, custom: Value| {
+        let (app, owner) = (&app, owner.clone());
+        let body = json!({ "kind": "business", "display_name": name, "custom": custom });
+        async move { post(app, "/api/v1/customers", &owner, co, body).await }
+    };
+    let r =
+        mk("Gir Farms", json!({ "region": "west", "gstin": "24ABCDE1234F1Z5", "limit": "50,000", "days": 45 })).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let gir = r.body.clone();
+    assert_eq!(gir["custom_data"]["exposure"], 75000);
+    assert_eq!(gir["custom_data"]["limit"], 50000);
+    let r = mk("Nilgiri Estates", json!({ "region": "north", "gstin": "24abcde1234f1z5", "days": "x" })).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let errs = r.body.to_string();
+    assert!(errs.contains("custom.gstin") && errs.contains("custom.days"), "both errors at once: {errs}");
+    let r = mk("Nilgiri Estates", json!({ "region": "north", "limit": 20000, "days": 15 })).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let nil = r.body.clone();
+
+    // Partial update: other values stay; ordinary edits never re-check.
+    let uri = format!("/api/v1/customers/{}", gir["id"].as_str().unwrap());
+    let r = send(&app, Method::PATCH, &uri, &owner, co, json!({ "version": gir["version"], "custom": { "days": 60 } }))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["custom_data"]["exposure"], 100000);
+    assert_eq!(r.body["custom_data"]["gstin"], "24ABCDE1234F1Z5");
+    let r = send(
+        &app,
+        Method::PATCH,
+        &uri,
+        &owner,
+        co,
+        json!({ "version": r.body["version"], "custom": { "region": null } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "required stays required");
+
+    // List filters on custom values.
+    let f = enc(r#"[{"field":"region","op":"eq","value":"north"}]"#);
+    let r = get(&app, &format!("/api/v1/customers?custom={f}"), &owner, co).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["total"], 1);
+    assert_eq!(r.body["data"][0]["id"], nil["id"]);
+    let f = enc(r#"[{"field":"exposure","op":"gt","value":50000}]"#);
+    let r = get(&app, &format!("/api/v1/customers?custom={f}"), &owner, co).await;
+    assert_eq!((r.body["total"].as_i64(), r.body["data"][0]["display_name"].as_str()), (Some(1), Some("Gir Farms")));
+    let f = enc(r#"[{"field":"nope","op":"eq","value":1}]"#);
+    assert_eq!(
+        get(&app, &format!("/api/v1/customers?custom={f}"), &owner, co).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    // Changing a formula recomputes every customer.
+    let def = get(&app, "/api/v1/custom/modules/customer", &owner, co).await.body;
+    let exposure = def["fields"].as_array().unwrap().iter().find(|f| f["key"] == "exposure").unwrap().clone();
+    let r = send(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/custom/fields/{}", exposure["id"].as_str().unwrap()),
+        &owner,
+        co,
+        json!({ "version": exposure["version"], "options": { "formula": "limit * 2" } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let r = get(&app, &format!("/api/v1/customers/{}", nil["id"].as_str().unwrap()), &owner, co).await;
+    assert_eq!(r.body["custom_data"]["exposure"].as_f64(), Some(40000.0));
+
+    // Leads, opportunities and tasks: user links carry labels; a task's
+    // custom values follow it through a board move.
+    let r = post(
+        &app,
+        "/api/v1/custom/modules/task/fields",
+        &owner,
+        co,
+        field("Reviewer", "user", json!({ "key": "reviewer" })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let r =
+        post(&app, "/api/v1/tasks", &owner, co, json!({ "title": "Audit stock", "custom": { "reviewer": emp.user } }))
+            .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let task = r.body.clone();
+    assert_eq!(task["custom_data"]["reviewer"], emp.user.as_str());
+    assert_eq!(task["custom_refs"][emp.user.as_str()]["kind"], "user");
+    let r =
+        post(&app, "/api/v1/tasks", &owner, co, json!({ "title": "Bad", "custom": { "reviewer": Uuid::new_v4() } }))
+            .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = post(
+        &app,
+        &format!("/api/v1/tasks/{}/move", task["id"].as_str().unwrap()),
+        &owner,
+        co,
+        json!({ "version": task["version"], "status": "in_progress" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let t = get(&app, &format!("/api/v1/tasks/{}", task["id"].as_str().unwrap()), &owner, co).await;
+    assert_eq!(t.body["custom_data"]["reviewer"], emp.user.as_str());
+
+    let r = post(
+        &app,
+        "/api/v1/custom/modules/lead/fields",
+        &owner,
+        co,
+        field("Referred by", "relation", json!({ "key": "referrer", "options": { "target": "customer" } })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let r = post(
+        &app,
+        "/api/v1/leads",
+        &emp.token,
+        co,
+        json!({ "full_name": "Asha Rao", "custom": { "referrer": gir["id"] } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["custom_refs"][gir["id"].as_str().unwrap()]["label"], "Gir Farms");
+
+    let r = post(
+        &app,
+        "/api/v1/custom/modules/opportunity/fields",
+        &owner,
+        co,
+        field("Channel", "text", json!({ "key": "channel" })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let r = post(
+        &app,
+        "/api/v1/opportunities",
+        &owner,
+        co,
+        json!({ "title": "Annual supply", "custom": { "channel": "Expo" } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["custom_data"]["channel"], "Expo");
+    let f = enc(r#"[{"field":"channel","op":"eq","value":"expo"}]"#);
+    let board = get(&app, &format!("/api/v1/opportunities/board?custom={f}"), &owner, co).await;
+    assert_eq!(board.status, StatusCode::OK, "{:?}", board.body);
+    assert_eq!(board.body["columns"][0]["count"], 1, "{:?}", board.body);
+    let f = enc(r#"[{"field":"channel","op":"eq","value":"walk-in"}]"#);
+    let board = get(&app, &format!("/api/v1/opportunities/board?custom={f}"), &owner, co).await;
+    assert_eq!(board.body["columns"][0]["count"], 0);
+    // A relation cannot point at a built-in record type's hidden module.
+    let lead_module = get(&app, "/api/v1/custom/modules/lead", &owner, co).await.body["id"].clone();
+    let r = post(
+        &app,
+        "/api/v1/custom/modules/opportunity/fields",
+        &owner,
+        co,
+        field("Lead link", "relation", json!({ "options": { "target": "module", "module_id": lead_module } })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+
+    // Deleting an archived field removes its values from the records.
+    let def = get(&app, "/api/v1/custom/modules/opportunity", &owner, co).await.body;
+    let ch = def["fields"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        post(&app, &format!("/api/v1/custom/fields/{ch}/archive"), &owner, co, json!({})).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, Method::DELETE, &format!("/api/v1/custom/fields/{ch}"), &owner, co, None).await.status,
+        StatusCode::OK
+    );
+    let r = get(&app, "/api/v1/opportunities", &owner, co).await;
+    assert_eq!(r.body["data"][0]["custom_data"], json!({}));
+}

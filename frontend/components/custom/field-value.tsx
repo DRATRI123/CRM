@@ -8,14 +8,18 @@ import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/hr";
 import { intlLocale, useI18n } from "@/lib/i18n";
 
-/** A field's value for reading: lists, detail pages and previews. */
-export function FieldValue({ field, value, refs, compact }: { field: CustomField; value: unknown; refs?: Record<string, RefLabel>; compact?: boolean }) {
+/** A field's value for reading: lists, detail pages and previews. `plain` renders text only (no links), for use inside a link. */
+export function FieldValue({ field, value, refs, compact, plain }: { field: CustomField; value: unknown; refs?: Record<string, RefLabel>; compact?: boolean; plain?: boolean }) {
   const { locale, formatDate, formatDateTime } = useI18n();
   if (value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0)) {
     return <span className="text-ink-subtle">—</span>;
   }
   const o = field.options;
   const num = (n: number, places: number) => new Intl.NumberFormat(intlLocale[locale], { maximumFractionDigits: places, minimumFractionDigits: 0 }).format(n);
+  if (plain && (field.field_type === "email" || field.field_type === "phone" || field.field_type === "url")) {
+    return <span className="truncate">{String(value).replace(/^https?:\/\//, "")}</span>;
+  }
+  if (plain && field.field_type === "relation") return <span>{refs?.[String(value)]?.label ?? "—"}</span>;
   switch (field.field_type) {
     case "number":
     case "formula":

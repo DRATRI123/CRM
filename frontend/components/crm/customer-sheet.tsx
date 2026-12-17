@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
+import { CustomFieldsSection, useCustomForm, useEntityFields } from "@/components/custom/entity-fields";
 import { AddressFields } from "@/components/org/address-fields";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -78,9 +79,12 @@ export function CustomerSheet({
   const [busy, setBusy] = useState(false);
   const [dupes, setDupes] = useState(0);
   const [anyway, setAnyway] = useState(false);
+  const fieldsDef = useEntityFields("customer");
+  const custom = useCustomForm(fieldsDef);
   const k = open ? (customer ? `${customer.id}:${customer.version}` : "new") : undefined;
   if (k !== key) {
     setKey(k);
+    custom.reset(customer ?? null);
     setForm(initial(customer, myId));
     setErrors({ fields: {} });
     setDupes(0);
@@ -106,6 +110,7 @@ export function CustomerSheet({
       industry: form.industry,
       source_id: form.source_id || null,
       tags: form.tags,
+      custom: custom.patch(),
     };
     try {
       const saved = customer
@@ -217,6 +222,9 @@ export function CustomerSheet({
             <AddressFields idPrefix="c-addr" value={form.address} onChange={(a) => set("address", a)} />
           </div>
         )}
+        <div className="sm:col-span-2">
+          <CustomFieldsSection def={fieldsDef} form={custom} errors={errors.fields} members={members} idPrefix="c-cf" />
+        </div>
       </form>
     </Dialog>
   );

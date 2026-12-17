@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Magnet, Plus, Search } from "lucide-react";
 
+import { CustomListControls, CustomRowValues, useCustomListState } from "@/components/custom/entity-fields";
 import { useMembers, useSources, useTagSuggestions } from "@/components/crm/hooks";
 import { LeadSheet } from "@/components/crm/lead-sheet";
 import { Pager } from "@/components/crm/pager";
@@ -42,12 +43,13 @@ export default function LeadsPage() {
   const [debounced, setDebounced] = useState("");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const cl = useCustomListState("lead");
 
   useEffect(() => {
     const h = setTimeout(() => setDebounced(q.trim()), 250);
     return () => clearTimeout(h);
   }, [q]);
-  useEffect(() => setPage(1), [view, status, source, sort, tag, debounced]);
+  useEffect(() => setPage(1), [view, status, source, sort, tag, debounced, cl.param]);
 
   const allowed = can("crm.leads.view");
   const fetcher = useCallback(
@@ -60,17 +62,18 @@ export default function LeadsPage() {
           source_id: source,
           tag,
           sort,
+          custom: cl.param,
           page,
           per_page: PER_PAGE,
         })}`,
       ),
-    [api, debounced, status, view, source, tag, sort, page],
+    [api, debounced, status, view, source, tag, sort, cl.param, page],
   );
   const leads = useResource(active && allowed ? fetcher : null);
   const sources = useSources();
   const { members } = useMembers();
   const tags = useTagSuggestions();
-  const filtered = !!(debounced || status || source || tag);
+  const filtered = !!(debounced || status || source || tag || cl.param);
 
   return (
     <>
@@ -140,6 +143,7 @@ export default function LeadsPage() {
                 </option>
               ))}
             </Select>
+            <CustomListControls state={cl} members={members} />
           </div>
 
           {leads.error ? (
@@ -187,6 +191,7 @@ export default function LeadsPage() {
                                 .filter(Boolean)
                                 .join(" · ") || l.email || l.phone || "—"}
                             </div>
+                            <CustomRowValues columns={cl.columns} data={l.custom_data} members={members} className="mt-1" />
                           </div>
                         </div>
                         <div className="col-start-1 flex flex-wrap items-center gap-1 pl-[42px] md:col-start-auto md:pl-0">

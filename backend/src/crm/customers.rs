@@ -1,5 +1,7 @@
 //! Customers (individuals and businesses), their contacts and addresses.
 
+use std::collections::HashMap;
+
 use axum::{
     Json,
     extract::{Path, Query},
@@ -10,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+
+use crate::custom::{entity, records::RefLabel};
 
 use super::{
     Parent, check_source, clean_phone, clean_tags, customer_attrs, find_duplicates, like_pattern, log_event,
@@ -56,6 +60,14 @@ pub struct Customer {
     pub primary_contact: Option<String>,
     pub city: Option<String>,
     pub last_activity_at: Option<DateTime<Utc>>,
+    /// Values of the company's custom fields, by field key.
+    #[schema(value_type = Object)]
+    pub custom_data: Value,
+    /// Labels of the users, customers and records custom values link to
+    /// (single-record responses only).
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub custom_refs: HashMap<Uuid, RefLabel>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub version: i32,
@@ -72,7 +84,7 @@ const SELECT: &str = "SELECT c.id, c.kind, c.display_name, c.legal_name, c.email
         coalesce(u.display_name, u.full_name) AS owner_name, c.branch_id, b.name AS branch_name, c.department_id,
         (SELECT k.full_name FROM customer_contacts k WHERE k.customer_id = c.id ORDER BY k.is_primary DESC, k.created_at LIMIT 1) AS primary_contact,
         (SELECT a.address->>'city' FROM customer_addresses a WHERE a.customer_id = c.id ORDER BY a.is_default DESC, a.created_at LIMIT 1) AS city,
-        c.last_activity_at, c.created_at, c.updated_at, c.version
+        c.last_activity_at, c.custom_data, c.created_at, c.updated_at, c.version
    FROM customers c
    LEFT JOIN lead_sources s ON s.id = c.source_id
    LEFT JOIN users u ON u.id = c.owner_user_id
@@ -96,6 +108,7 @@ async fn load(ctx: &mut CompanyCtx, id: Uuid) -> AppResult<Customer> {
         .await?
         .ok_or(AppError::NotFound)?;
     annotate(ctx, &mut c);
+    c.custom_refs = entity::refs(ctx, "customer", &c.custom_data).await?;
     Ok(c)
 }
 
@@ -113,6 +126,9 @@ pub struct CustomerQuery {
     pub segment_id: Option<Uuid>,
     /// `name` (default), `recent` or `activity`.
     pub sort: Option<String>,
+    /// Conditions on custom fields as a JSON list, e.g.
+    /// `[{"field":"region","op":"eq","value":"west"}]`.
+    pub custom: Option<String>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
 }
@@ -176,9 +192,11 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<CustomerQuery>) -> AppRes
           AND ($4::text IS NULL OR c.kind = $4)
           AND ($5::uuid IS NULL OR c.owner_user_id = $5)
           AND ($6::text IS NULL OR EXISTS (SELECT 1 FROM unnest(c.tags) t WHERE lower(t) = lower($6)))
+          AND ($8::uuid[] IS NULL OR c.id = ANY($8))
           AND {}",
         segments::predicate(7)
     );
+    let custom_ids = entity::filter_ids(&mut ctx, "customer", q.custom.as_deref()).await?;
     let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM customers c WHERE {wh}"))
         .bind(&filter)
         .bind(&pattern)
@@ -187,9 +205,10 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<CustomerQuery>) -> AppRes
         .bind(owner)
         .bind(tag)
         .bind(&criteria)
+        .bind(&custom_ids)
         .fetch_one(ctx.tx.conn())
         .await?;
-    let mut rows: Vec<Customer> = sqlx::query_as(&format!("{SELECT} WHERE {wh} ORDER BY {order} LIMIT $8 OFFSET $9"))
+    let mut rows: Vec<Customer> = sqlx::query_as(&format!("{SELECT} WHERE {wh} ORDER BY {order} LIMIT $9 OFFSET $10"))
         .bind(&filter)
         .bind(&pattern)
         .bind(status)
@@ -197,6 +216,7 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<CustomerQuery>) -> AppRes
         .bind(owner)
         .bind(tag)
         .bind(&criteria)
+        .bind(&custom_ids)
         .bind(per_page)
         .bind(offset)
         .fetch_all(ctx.tx.conn())
@@ -313,6 +333,11 @@ pub struct CreateCustomer {
     pub address: Option<Value>,
     #[serde(default)]
     pub allow_duplicate: bool,
+    /// Custom field values by key (`null` clears one). On create, required
+    /// custom fields must be given.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub custom: Option<Map<String, Value>>,
 }
 
 fn opt(field: &str, v: &Option<String>, max: usize) -> AppResult<Option<String>> {
@@ -373,10 +398,12 @@ pub async fn create(
             "a lead or customer with this email or phone already exists; review it or create anyway".into(),
         ));
     }
+    let custom =
+        entity::apply(&mut ctx, "customer", &json!({}), Some(&req.custom.clone().unwrap_or_default()), None).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO customers (company_id, kind, display_name, legal_name, email, phone, website, tax_id, industry,
-                                tags, source_id, owner_user_id, branch_id, department_id, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
+                                tags, source_id, owner_user_id, branch_id, department_id, created_by, custom_data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
     )
     .bind(ctx.company_id())
     .bind(&req.kind)
@@ -393,6 +420,7 @@ pub async fn create(
     .bind(branch_id)
     .bind(department_id)
     .bind(ctx.user.user_id)
+    .bind(&custom)
     .fetch_one(ctx.tx.conn())
     .await?;
     if let Some(a) = &address {
@@ -446,6 +474,11 @@ pub struct UpdateCustomer {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(value_type = Option<Uuid>)]
     pub source_id: Option<Option<Uuid>>,
+    /// Custom field values to change, by key (`null` clears one); keys
+    /// left out keep their values.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub custom: Option<Map<String, Value>>,
 }
 
 #[utoipa::path(patch, path = "/api/v1/customers/{id}", tag = "crm", security(("bearer" = [])),
@@ -496,7 +529,9 @@ pub async fn update(
             s
         }
     };
+    let custom = entity::apply(&mut ctx, "customer", &cur.custom_data, req.custom.as_ref(), Some(id)).await?;
     let mut changes = Map::new();
+    diff(&mut changes, "custom", cur.custom_data.clone(), custom.clone());
     diff(&mut changes, "kind", json!(cur.kind), json!(kind));
     diff(&mut changes, "display_name", json!(cur.display_name), json!(display_name));
     diff(&mut changes, "legal_name", json!(cur.legal_name), json!(legal_name));
@@ -511,7 +546,7 @@ pub async fn update(
     if !changes.is_empty() {
         let n = sqlx::query(
             "UPDATE customers SET kind = $3, display_name = $4, legal_name = $5, email = $6, phone = $7, website = $8,
-                    tax_id = $9, industry = $10, status = $11, tags = $12, source_id = $13
+                    tax_id = $9, industry = $10, status = $11, tags = $12, source_id = $13, custom_data = $14
               WHERE id = $1 AND version = $2",
         )
         .bind(id)
@@ -527,6 +562,7 @@ pub async fn update(
         .bind(&status)
         .bind(&tags)
         .bind(source_id)
+        .bind(&custom)
         .execute(ctx.tx.conn())
         .await?
         .rows_affected();

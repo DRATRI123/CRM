@@ -13,8 +13,8 @@ use crate::auth::{account, mfa, routes as auth_routes, session};
 use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
 use crate::crm::{self as crm_mod, activities, customers, leads, segments, sources};
 use crate::custom::{
-    self as custom_mod, fields as custom_fields, modules as custom_modules, records as custom_records,
-    views as custom_views,
+    self as custom_mod, entity as custom_entity, fields as custom_fields, modules as custom_modules,
+    records as custom_records, views as custom_views,
 };
 use crate::hr::{attendance, compensation, holidays, leave, profiles as hr_profiles, shifts};
 use crate::sales::{self as sales_mod, lines as sales_lines, opportunities, orders, pipelines, quotations, targets};
@@ -95,6 +95,7 @@ impl Modify for BearerAuth {
         custom_fields::restore, custom_fields::delete, custom_fields::reorder, custom_records::list,
         custom_records::get, custom_records::create, custom_records::update, custom_records::delete,
         custom_views::list, custom_views::create, custom_views::update, custom_views::delete,
+        custom_entity::fields,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -156,6 +157,7 @@ impl Modify for BearerAuth {
         custom_records::RelatedItem, custom_records::CreateRecord, custom_records::UpdateRecord,
         custom_views::View, custom_views::ViewList, custom_views::ViewInput, custom_views::UpdateView,
         custom_views::ViewConfig, custom_views::SortSpec, custom_views::FormatRule,
+        custom_entity::EntityFields, custom_entity::EntitySummary,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),

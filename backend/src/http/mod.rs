@@ -196,6 +196,7 @@ pub fn router(state: AppState) -> Router {
             get(custom::records::get).patch(custom::records::update).delete(custom::records::delete),
         )
         .route("/custom/modules/{key}/views", get(custom::views::list).post(custom::views::create))
+        .route("/custom/entities/{entity}", get(custom::entity::fields))
         .route("/custom/views/{id}", patch(custom::views::update).delete(custom::views::delete));
 
     Router::new()

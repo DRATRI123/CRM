@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{
     BUILTIN_COLUMNS, Condition, Field, Module, OPS, clean_value, derive, is_empty, is_numeric, load_fields,
-    load_module,
+    load_module, load_user_module,
     modules::{ModuleDetail, detail},
     title_of, validation, visible,
 };
@@ -116,7 +116,11 @@ pub struct RefLabel {
     pub module_key: Option<String>,
 }
 
-async fn refs_for(ctx: &mut CompanyCtx, fields: &[Field], records: &[&Value]) -> AppResult<HashMap<Uuid, RefLabel>> {
+pub(crate) async fn refs_for(
+    ctx: &mut CompanyCtx,
+    fields: &[Field],
+    records: &[&Value],
+) -> AppResult<HashMap<Uuid, RefLabel>> {
     let (mut users, mut customers, mut recs) = (HashSet::new(), HashSet::new(), HashSet::new());
     for f in fields {
         let set = match (f.field_type.as_str(), f.opts().target.as_deref()) {
@@ -214,23 +218,21 @@ fn column(fields: &[Field], key: &str) -> Option<(String, Kind)> {
         "updated_at" => {
             ("to_char(r.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')".into(), Kind::Text)
         }
-        _ => {
-            let f = fields.iter().find(|f| f.key == key)?;
-            // Keys match ^[a-z][a-z0-9_]*$ (checked by the database), so
-            // they are safe inside a quoted literal.
-            let kind = if is_numeric(&f.field_type) {
-                Kind::Num
-            } else if f.field_type == "multi_select" {
-                Kind::List
-            } else {
-                Kind::Text
-            };
-            match kind {
-                Kind::Num => (format!("(r.data->>'{key}')::numeric"), kind),
-                Kind::List => (format!("(r.data->'{key}')"), kind),
-                Kind::Text => (format!("(r.data->>'{key}')"), kind),
-            }
-        }
+        _ => return field_column(fields, key, "r.data"),
+    })
+}
+
+/// The SQL value of a custom field inside the JSON column `data`.
+fn field_column(fields: &[Field], key: &str, data: &str) -> Option<(String, Kind)> {
+    let f = fields.iter().find(|f| f.key == key)?;
+    // Keys match ^[a-z][a-z0-9_]*$ (checked by the database), so they are
+    // safe inside a quoted literal; `data` is one of our column names.
+    Some(if is_numeric(&f.field_type) {
+        (format!("({data}->>'{key}')::numeric"), Kind::Num)
+    } else if f.field_type == "multi_select" {
+        (format!("({data}->'{key}')"), Kind::List)
+    } else {
+        (format!("({data}->>'{key}')"), Kind::Text)
     })
 }
 
@@ -260,8 +262,26 @@ fn as_num(v: &Value) -> Option<f64> {
 
 /// Add ` AND (…)` for one filter. `Err` names what is wrong.
 fn push_filter(qb: &mut QueryBuilder<'_, Postgres>, fields: &[Field], c: &Condition) -> Result<(), String> {
-    let (col, kind) =
-        column(fields, &c.field).ok_or_else(|| format!("`{}` is not a column of this module", c.field))?;
+    let col = column(fields, &c.field).ok_or_else(|| format!("`{}` is not a column of this module", c.field))?;
+    push_condition(qb, col, c)
+}
+
+/// Add ` AND (…)` for a filter on a custom field kept in the JSON column `data`.
+pub(crate) fn push_field_filter(
+    qb: &mut QueryBuilder<'_, Postgres>,
+    fields: &[Field],
+    data: &str,
+    c: &Condition,
+) -> Result<(), String> {
+    let col = field_column(fields, &c.field, data).ok_or_else(|| format!("`{}` is not a custom field", c.field))?;
+    push_condition(qb, col, c)
+}
+
+fn push_condition(
+    qb: &mut QueryBuilder<'_, Postgres>,
+    (col, kind): (String, Kind),
+    c: &Condition,
+) -> Result<(), String> {
     if !OPS.contains(&c.op.as_str()) {
         return Err(format!("`{}` is not a comparison", c.op));
     }
@@ -402,7 +422,7 @@ pub async fn list(
     Query(q): Query<RecordQuery>,
 ) -> AppResult<Json<RecordPage>> {
     ctx.principal.require(&CUSTOM_RECORDS_VIEW)?;
-    let m = load_module(&mut ctx, &key).await?;
+    let m = load_user_module(&mut ctx, &key).await?;
     let fields = load_fields(&mut ctx, m.id, false).await?;
     let conds = parse_filters(q.filters.as_deref())?;
     let sort = q.sort.as_deref().unwrap_or("number");
@@ -453,7 +473,7 @@ pub async fn list(
 /// Apply `patch` to `data`: check each value, compute formulas, drop hidden
 /// values, then check required fields, links and unique values. Errors are
 /// keyed `data.<field key>`.
-async fn build_data(
+pub(crate) async fn build_data(
     ctx: &mut CompanyCtx,
     m: &Module,
     fields: &[Field],
@@ -461,10 +481,12 @@ async fn build_data(
     patch: &Map<String, Value>,
     self_id: Option<Uuid>,
 ) -> AppResult<Map<String, Value>> {
+    let st = Store::of(m);
+    let prefix = st.error_prefix;
     let mut errors = Map::new();
     for (k, raw) in patch {
         let Some(f) = fields.iter().find(|f| &f.key == k) else {
-            errors.insert(format!("data.{k}"), json!("is not a field of this module"));
+            errors.insert(format!("{prefix}.{k}"), json!("is not a field of this module"));
             continue;
         };
         if f.field_type == "formula" {
@@ -478,7 +500,7 @@ async fn build_data(
                 data.remove(k);
             }
             Err(e) => {
-                errors.insert(format!("data.{k}"), json!(e));
+                errors.insert(format!("{prefix}.{k}"), json!(e));
             }
         }
     }
@@ -487,15 +509,15 @@ async fn build_data(
         let v = data.get(&f.key);
         if f.field_type == "boolean" {
             if v != Some(&Value::Bool(true)) {
-                errors.entry(format!("data.{}", f.key)).or_insert(json!("must be ticked"));
+                errors.entry(format!("{prefix}.{}", f.key)).or_insert(json!("must be ticked"));
             }
         } else if is_empty(v) {
-            errors.entry(format!("data.{}", f.key)).or_insert(json!("is required"));
+            errors.entry(format!("{prefix}.{}", f.key)).or_insert(json!("is required"));
         }
     }
     // Links must point at something that exists in this company.
     for f in fields.iter().filter(|f| f.field_type == "user" || f.field_type == "relation") {
-        if errors.contains_key(&format!("data.{}", f.key)) {
+        if errors.contains_key(&format!("{prefix}.{}", f.key)) {
             continue;
         }
         let Some(id) = data.get(&f.key).and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()) else { continue };
@@ -528,14 +550,14 @@ async fn build_data(
             .await?,
         };
         if !ok {
-            errors.insert(format!("data.{}", f.key), json!("points at something that does not exist"));
+            errors.insert(format!("{prefix}.{}", f.key), json!("points at something that does not exist"));
         }
         if Some(id) == self_id {
-            errors.insert(format!("data.{}", f.key), json!("cannot link a record to itself"));
+            errors.insert(format!("{prefix}.{}", f.key), json!("cannot link a record to itself"));
         }
     }
     for f in fields.iter().filter(|f| f.is_unique) {
-        if errors.contains_key(&format!("data.{}", f.key)) {
+        if errors.contains_key(&format!("{prefix}.{}", f.key)) {
             continue;
         }
         let Some(v) = data.get(&f.key).and_then(as_text) else { continue };
@@ -546,27 +568,67 @@ async fn build_data(
             .bind(&v)
             .execute(ctx.tx.conn())
             .await?;
-        let clash: Option<String> = sqlx::query_scalar(
-            "SELECT $4 || '-' || CASE WHEN number < 10000 THEN lpad(number::text, 4, '0') ELSE number::text END
-               FROM custom_records
-              WHERE module_id = $1 AND deleted_at IS NULL AND ($5::uuid IS NULL OR id <> $5)
-                AND lower(data->>$2) = lower($3) LIMIT 1",
-        )
+        let clash: Option<String> = sqlx::query_scalar(&format!(
+            "SELECT {label} FROM {table}
+              WHERE {scope} AND deleted_at IS NULL AND ($4::uuid IS NULL OR id <> $4)
+                AND lower({data}->>$2) = lower($3) LIMIT 1",
+            label = st.label,
+            table = st.table,
+            scope = st.scope,
+            data = st.data,
+        ))
         .bind(m.id)
         .bind(&f.key)
         .bind(&v)
-        .bind(&m.number_prefix)
         .bind(self_id)
         .fetch_optional(ctx.tx.conn())
         .await?;
         if let Some(k) = clash {
-            errors.insert(format!("data.{}", f.key), json!(format!("is already used by {k}")));
+            errors.insert(format!("{prefix}.{}", f.key), json!(format!("is already used by {k}")));
         }
     }
     if !errors.is_empty() {
         return Err(validation(errors));
     }
     Ok(data)
+}
+
+/// Where a module's values are kept: `custom_records.data` for user modules,
+/// the `custom_data` column of the record's own table for entity modules.
+/// Every query binds the module id as `$1`.
+pub(crate) struct Store {
+    pub table: &'static str,
+    pub data: &'static str,
+    pub scope: &'static str,
+    /// SQL naming a row in messages.
+    pub label: String,
+    /// Validation errors are keyed `<prefix>.<field key>`.
+    pub error_prefix: &'static str,
+}
+
+impl Store {
+    pub fn of(m: &Module) -> Store {
+        match m.entity.as_deref().and_then(super::entity::spec) {
+            Some(e) => Store {
+                table: e.table,
+                data: "custom_data",
+                scope: "$1::uuid IS NOT NULL",
+                label: e.label.to_owned(),
+                error_prefix: "custom",
+            },
+            None => Store {
+                table: "custom_records",
+                data: "data",
+                scope: "module_id = $1",
+                // Prefixes match ^[A-Z][A-Z0-9]{0,7}$ (checked by the database).
+                label: format!(
+                    "'{}' || '-' || CASE WHEN number < 10000 THEN lpad(number::text, 4, '0') ELSE number::text END",
+                    m.number_prefix
+                ),
+                error_prefix: "data",
+            },
+        }
+    }
 }
 
 fn object(v: &Value) -> Map<String, Value> {
@@ -578,6 +640,26 @@ fn object(v: &Value) -> Map<String, Value> {
 pub async fn recompute_all(ctx: &mut CompanyCtx, module_id: Uuid) -> AppResult<()> {
     let m = load_module(ctx, &module_id.to_string()).await?;
     let fields = load_fields(ctx, module_id, false).await?;
+    if m.entity.is_some() {
+        let st = Store::of(&m);
+        let rows: Vec<(Uuid, Value)> =
+            sqlx::query_as(&format!("SELECT id, custom_data FROM {} WHERE deleted_at IS NULL", st.table))
+                .fetch_all(ctx.tx.conn())
+                .await?;
+        for (id, data) in rows {
+            let mut d = object(&data);
+            derive(&fields, &mut d);
+            let d = Value::Object(d);
+            if d != data {
+                sqlx::query(&format!("UPDATE {} SET custom_data = $2 WHERE id = $1", st.table))
+                    .bind(id)
+                    .bind(&d)
+                    .execute(ctx.tx.conn())
+                    .await?;
+            }
+        }
+        return Ok(());
+    }
     let title_field = m.title_field_key.as_deref().and_then(|k| fields.iter().find(|f| f.key == k));
     let rows: Vec<(Uuid, i32, Value, String)> = sqlx::query_as(
         "SELECT id, number, data, title FROM custom_records WHERE module_id = $1 AND deleted_at IS NULL",
@@ -637,7 +719,7 @@ async fn related(ctx: &mut CompanyCtx, r: &Record) -> AppResult<Vec<RelatedGroup
     let links: Vec<(Uuid, String, String, String, String)> = sqlx::query_as(
         "SELECT m.id, m.key, m.plural_name, f.key, f.label FROM custom_fields f JOIN custom_modules m ON m.id = f.module_id
           WHERE f.field_type = 'relation' AND f.archived_at IS NULL AND m.deleted_at IS NULL AND m.is_active
-            AND f.options->>'module_id' = $1::text
+            AND m.entity IS NULL AND f.options->>'module_id' = $1::text
           ORDER BY lower(m.plural_name), f.position",
     )
     .bind(r.module_id)
@@ -719,7 +801,7 @@ pub async fn create(
     Json(req): Json<CreateRecord>,
 ) -> AppResult<(StatusCode, Json<RecordDetail>)> {
     ctx.principal.require(&CUSTOM_RECORDS_CREATE)?;
-    let m = load_module(&mut ctx, &key).await?;
+    let m = load_user_module(&mut ctx, &key).await?;
     if !m.is_active {
         return Err(invalid("module", "is switched off; turn it on to add records"));
     }

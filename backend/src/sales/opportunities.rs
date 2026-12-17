@@ -2,6 +2,8 @@
 //! by a fractional `position` so a move rewrites one row; every write
 //! carries the version the client saw.
 
+use std::collections::HashMap;
+
 use axum::{
     Json,
     extract::{Path, Query},
@@ -12,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+
+use crate::custom::{entity, records::RefLabel};
 
 use super::pipelines;
 use crate::{
@@ -69,6 +73,14 @@ pub struct Opportunity {
     pub branch_id: Option<Uuid>,
     pub department_id: Option<Uuid>,
     pub last_activity_at: Option<DateTime<Utc>>,
+    /// Values of the company's custom fields, by field key.
+    #[schema(value_type = Object)]
+    pub custom_data: Value,
+    /// Labels of the users, customers and records custom values link to
+    /// (single-record responses only).
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub custom_refs: HashMap<Uuid, RefLabel>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub version: i32,
@@ -86,7 +98,7 @@ const SELECT: &str = "SELECT o.id, o.title, o.customer_id, c.display_name AS cus
         round(o.amount * o.probability / 100.0, 2)::numeric(16,2)::text AS weighted_amount,
         o.expected_close_date, o.closed_at, o.lost_reason, o.description, o.position, o.owner_user_id,
         coalesce(u.display_name, u.full_name) AS owner_name, o.branch_id, o.department_id, o.last_activity_at,
-        o.created_at, o.updated_at, o.version
+        o.custom_data, o.created_at, o.updated_at, o.version
    FROM opportunities o
    JOIN pipelines p ON p.id = o.pipeline_id
    JOIN pipeline_stages s ON s.id = o.stage_id
@@ -112,6 +124,7 @@ async fn load(ctx: &mut CompanyCtx, id: Uuid) -> AppResult<Opportunity> {
         .await?
         .ok_or(AppError::NotFound)?;
     annotate(ctx, &mut o);
+    o.custom_refs = entity::refs(ctx, "opportunity", &o.custom_data).await?;
     Ok(o)
 }
 
@@ -139,6 +152,9 @@ pub struct OpportunityQuery {
     pub lead_id: Option<Uuid>,
     /// `recent` (default), `close` (expected close date), `amount` or `title`.
     pub sort: Option<String>,
+    /// Conditions on custom fields as a JSON list, e.g.
+    /// `[{"field":"region","op":"eq","value":"west"}]`.
+    pub custom: Option<String>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
 }
@@ -179,7 +195,9 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<OpportunityQuery>) -> App
           AND ($5::uuid IS NULL OR o.owner_user_id = $5)
           AND (NOT $6 OR o.owner_user_id IS NULL)
           AND ($7::uuid IS NULL OR o.customer_id = $7)
-          AND ($8::uuid IS NULL OR o.lead_id = $8)";
+          AND ($8::uuid IS NULL OR o.lead_id = $8)
+          AND ($9::uuid[] IS NULL OR o.id = ANY($9))";
+    let custom_ids = entity::filter_ids(&mut ctx, "opportunity", q.custom.as_deref()).await?;
     let total: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM opportunities o LEFT JOIN customers c ON c.id = o.customer_id
            LEFT JOIN leads l ON l.id = o.lead_id WHERE {wh}"
@@ -192,10 +210,11 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<OpportunityQuery>) -> App
     .bind(unassigned)
     .bind(q.customer_id)
     .bind(q.lead_id)
+    .bind(&custom_ids)
     .fetch_one(ctx.tx.conn())
     .await?;
     let mut rows: Vec<Opportunity> =
-        sqlx::query_as(&format!("{SELECT} WHERE {wh} ORDER BY {order} LIMIT $9 OFFSET $10"))
+        sqlx::query_as(&format!("{SELECT} WHERE {wh} ORDER BY {order} LIMIT $10 OFFSET $11"))
             .bind(&filter)
             .bind(&pattern)
             .bind(status)
@@ -204,6 +223,7 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<OpportunityQuery>) -> App
             .bind(unassigned)
             .bind(q.customer_id)
             .bind(q.lead_id)
+            .bind(&custom_ids)
             .bind(per_page)
             .bind(offset)
             .fetch_all(ctx.tx.conn())
@@ -222,6 +242,8 @@ pub struct BoardQuery {
     /// A user id, `me` or `unassigned`.
     pub owner: Option<String>,
     pub q: Option<String>,
+    /// Conditions on custom fields as a JSON list (see the list endpoint).
+    pub custom: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -258,12 +280,14 @@ pub async fn board(mut ctx: CompanyCtx, Query(q): Query<BoardQuery>) -> AppResul
     let (owner, unassigned) = parse_owner(&ctx, q.owner.as_deref())?;
     let pattern = like_pattern(q.q.as_deref());
     let currency = super::company_currency(&mut ctx).await?;
+    let custom_ids = entity::filter_ids(&mut ctx, "opportunity", q.custom.as_deref()).await?;
     let wh = "o.deleted_at IS NULL AND o.pipeline_id = $2
           AND app_scope_permits($1, o.owner_user_id, o.branch_id, o.department_id)
           AND ($3::uuid IS NULL OR o.owner_user_id = $3)
           AND (NOT $4 OR o.owner_user_id IS NULL)
           AND ($5::text IS NULL OR o.title ILIKE $5 OR c.display_name ILIKE $5 OR l.full_name ILIKE $5)
-          AND (o.status = 'open' OR o.closed_at > now() - make_interval(days => $6))";
+          AND (o.status = 'open' OR o.closed_at > now() - make_interval(days => $6))
+          AND ($8::uuid[] IS NULL OR o.id = ANY($8))";
     let stats: Vec<(Uuid, i64, String, String)> = sqlx::query_as(&format!(
         "SELECT o.stage_id, count(*),
                 coalesce(sum(o.amount) FILTER (WHERE o.currency = $7), 0)::numeric(16,2)::text,
@@ -278,6 +302,7 @@ pub async fn board(mut ctx: CompanyCtx, Query(q): Query<BoardQuery>) -> AppResul
     .bind(&pattern)
     .bind(CLOSED_WINDOW_DAYS)
     .bind(&currency)
+    .bind(&custom_ids)
     .fetch_all(ctx.tx.conn())
     .await?;
     let mut items: Vec<Opportunity> = sqlx::query_as(&format!(
@@ -293,6 +318,7 @@ pub async fn board(mut ctx: CompanyCtx, Query(q): Query<BoardQuery>) -> AppResul
     .bind(&pattern)
     .bind(CLOSED_WINDOW_DAYS)
     .bind(COLUMN_LIMIT)
+    .bind(&custom_ids)
     .fetch_all(ctx.tx.conn())
     .await?;
     for o in &mut items {
@@ -387,6 +413,11 @@ pub struct CreateOpportunity {
     /// Defaults to the caller; anyone else needs `sales.opportunities.assign`.
     #[serde(default)]
     pub owner_user_id: Option<Uuid>,
+    /// Custom field values by key (`null` clears one). On create, required
+    /// custom fields must be given.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub custom: Option<Map<String, Value>>,
 }
 
 #[utoipa::path(post, path = "/api/v1/opportunities", tag = "sales", security(("bearer" = [])),
@@ -427,13 +458,15 @@ pub async fn create(
     if owner != ctx.user.user_id {
         ctx.principal.require_for(&SALES_OPPORTUNITIES_ASSIGN, &placed)?;
     }
+    let custom =
+        entity::apply(&mut ctx, "opportunity", &json!({}), Some(&req.custom.clone().unwrap_or_default()), None).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO opportunities (company_id, title, customer_id, lead_id, pipeline_id, stage_id, amount, currency,
                                     probability, expected_close_date, description, position, owner_user_id,
-                                    branch_id, department_id, created_by)
+                                    branch_id, department_id, created_by, custom_data)
          VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8, $9, $10, $11,
                  (SELECT coalesce(min(position), $16) - $16 FROM opportunities WHERE stage_id = $6),
-                 $12, $13, $14, $15)
+                 $12, $13, $14, $15, $17)
          RETURNING id",
     )
     .bind(ctx.company_id())
@@ -452,6 +485,7 @@ pub async fn create(
     .bind(department_id)
     .bind(ctx.user.user_id)
     .bind(STEP)
+    .bind(&custom)
     .fetch_one(ctx.tx.conn())
     .await?;
     log_event(&mut ctx, Parent::Opportunity(id), "created", "Opportunity created", json!({})).await?;
@@ -487,6 +521,11 @@ pub struct UpdateOpportunity {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(value_type = Option<String>)]
     pub lost_reason: Option<Option<String>>,
+    /// Custom field values to change, by key (`null` clears one); keys
+    /// left out keep their values.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub custom: Option<Map<String, Value>>,
 }
 
 #[utoipa::path(patch, path = "/api/v1/opportunities/{id}", tag = "sales", security(("bearer" = [])),
@@ -542,7 +581,9 @@ pub async fn update(
         Some(_) if cur.status != "lost" => return Err(invalid("lost_reason", "only lost opportunities have a reason")),
         Some(r) => clean_optional("lost_reason", r.as_deref().unwrap_or(""), 500)?,
     };
+    let custom = entity::apply(&mut ctx, "opportunity", &cur.custom_data, req.custom.as_ref(), Some(id)).await?;
     let mut changes = Map::new();
+    diff(&mut changes, "custom", cur.custom_data.clone(), custom.clone());
     diff(&mut changes, "title", json!(cur.title), json!(title));
     diff(&mut changes, "customer_id", json!(cur.customer_id), json!(customer_id));
     diff(&mut changes, "amount", json!(cur.amount), json!(amount));
@@ -557,7 +598,7 @@ pub async fn update(
     }
     let n = sqlx::query(
         "UPDATE opportunities SET title = $3, customer_id = $4, amount = $5::numeric, currency = $6, probability = $7,
-                expected_close_date = $8, description = $9, lost_reason = $10
+                expected_close_date = $8, description = $9, lost_reason = $10, custom_data = $11
           WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -570,6 +611,7 @@ pub async fn update(
     .bind(expected)
     .bind(&description)
     .bind(&lost_reason)
+    .bind(&custom)
     .execute(ctx.tx.conn())
     .await?
     .rows_affected();

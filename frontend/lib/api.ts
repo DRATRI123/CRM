@@ -495,6 +495,10 @@ export type Lead = {
   converted_customer_id: string | null;
   converted_at: string | null;
   last_activity_at: string | null;
+  /** Custom field values by key. */
+  custom_data: RecordData;
+  /** Labels of linked people, customers and records (single-record responses). */
+  custom_refs?: Record<string, RefLabel>;
   created_at: string;
   updated_at: string;
   version: number;
@@ -527,6 +531,10 @@ export type Customer = {
   primary_contact: string | null;
   city: string | null;
   last_activity_at: string | null;
+  /** Custom field values by key. */
+  custom_data: RecordData;
+  /** Labels of linked people, customers and records (single-record responses). */
+  custom_refs?: Record<string, RefLabel>;
   created_at: string;
   updated_at: string;
   version: number;
@@ -635,6 +643,10 @@ export type Opportunity = {
   branch_id: string | null;
   department_id: string | null;
   last_activity_at: string | null;
+  /** Custom field values by key. */
+  custom_data: RecordData;
+  /** Labels of linked people, customers and records (single-record responses). */
+  custom_refs?: Record<string, RefLabel>;
   created_at: string;
   updated_at: string;
   version: number;
@@ -860,6 +872,10 @@ export type Task = {
   checklist_done: number;
   comment_count: number;
   blocked: boolean;
+  /** Custom field values by key. */
+  custom_data: RecordData;
+  /** Labels of linked people, customers and records (single-record responses). */
+  custom_refs?: Record<string, RefLabel>;
   created_at: string;
   updated_at: string;
   version: number;
@@ -1007,13 +1023,19 @@ export type CustomModule = {
   title_field_key: string | null;
   layout: LayoutSection[];
   is_active: boolean;
+  /** Set on the hidden module holding a built-in record type's custom fields. */
+  entity: EntityKey | null;
   field_count: number;
   record_count: number;
   created_at: string;
   updated_at: string;
   version: number;
 };
-export type ModuleList = { data: CustomModule[]; can_manage: boolean };
+export type EntityKey = "lead" | "customer" | "opportunity" | "task";
+export type EntitySummary = { entity: EntityKey; field_count: number };
+export type ModuleList = { data: CustomModule[]; entities: EntitySummary[]; can_manage: boolean };
+/** A built-in record type's custom fields and form layout. */
+export type EntityFields = { entity: EntityKey; fields: CustomField[]; layout: LayoutSection[]; can_manage: boolean };
 export type ModuleDetail = CustomModule & { fields: CustomField[]; can_manage: boolean; can_create: boolean };
 export type RecordData = Record<string, unknown>;
 export type CustomRecord = {

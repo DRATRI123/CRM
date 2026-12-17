@@ -2,7 +2,7 @@
 //! like the sales board), dependencies with cycle checks, checklists,
 //! comments and recurrence.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::{
     Json,
@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+
+use crate::custom::{entity, records::RefLabel};
 
 use super::{Recurrence, permits_or_involved, projects, require_project_visible, task_visible};
 use crate::{
@@ -75,6 +77,14 @@ pub struct Task {
     pub comment_count: i64,
     /// Waiting on a dependency that is not done.
     pub blocked: bool,
+    /// Values of the company's custom fields, by field key.
+    #[schema(value_type = Object)]
+    pub custom_data: Value,
+    /// Labels of the users, customers and records custom values link to
+    /// (single-record responses only).
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub custom_refs: HashMap<Uuid, RefLabel>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub version: i32,
@@ -100,7 +110,7 @@ const SELECT: &str = "SELECT t.id, t.project_id, p.name AS project_name, p.color
         (SELECT count(*) FROM task_comments tc WHERE tc.task_id = t.id) AS comment_count,
         EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks dt ON dt.id = d.depends_on_id
                  WHERE d.task_id = t.id AND dt.status <> 'done' AND dt.deleted_at IS NULL) AS blocked,
-        t.created_at, t.updated_at, t.version
+        t.custom_data, t.created_at, t.updated_at, t.version
    FROM tasks t
    LEFT JOIN projects p ON p.id = t.project_id
    LEFT JOIN milestones ms ON ms.id = t.milestone_id
@@ -150,6 +160,7 @@ pub async fn load(ctx: &mut CompanyCtx, id: Uuid) -> AppResult<Task> {
         return Err(AppError::NotFound);
     }
     annotate(ctx, &mut t, &mine);
+    t.custom_refs = entity::refs(ctx, "task", &t.custom_data).await?;
     Ok(t)
 }
 
@@ -195,6 +206,9 @@ pub struct TaskQuery {
     pub to: Option<NaiveDate>,
     /// `due` (default), `priority`, `recent` or `title`.
     pub sort: Option<String>,
+    /// Conditions on custom fields as a JSON list, e.g.
+    /// `[{"field":"region","op":"eq","value":"west"}]`.
+    pub custom: Option<String>,
     pub page: Option<i64>,
     /// Up to 200.
     pub per_page: Option<i64>,
@@ -259,9 +273,11 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<TaskQuery>) -> AppResult<
                OR ($9 = 'today' AND t.due_date = $10) OR ($9 = 'week' AND t.due_date BETWEEN $10 AND $11))
           AND ($12::date IS NULL OR t.due_date >= $12)
           AND ($13::date IS NULL OR t.due_date <= $13)
-          AND ($14::uuid IS NULL OR t.milestone_id = $14)",
+          AND ($14::uuid IS NULL OR t.milestone_id = $14)
+          AND ($15::uuid[] IS NULL OR t.id = ANY($15))",
         task_visible(1, 2)
     );
+    let custom_ids = entity::filter_ids(&mut ctx, "task", q.custom.as_deref()).await?;
     macro_rules! binds {
         ($q:expr) => {
             $q.bind(&filter)
@@ -278,6 +294,7 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<TaskQuery>) -> AppResult<
                 .bind(q.from)
                 .bind(q.to)
                 .bind(q.milestone_id)
+                .bind(&custom_ids)
         };
     }
     let total: i64 = binds!(sqlx::query_scalar(&format!(
@@ -286,7 +303,7 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<TaskQuery>) -> AppResult<
     .fetch_one(ctx.tx.conn())
     .await?;
     let mut rows: Vec<Task> =
-        binds!(sqlx::query_as(&format!("{SELECT} WHERE {wh} ORDER BY {order} LIMIT $15 OFFSET $16")))
+        binds!(sqlx::query_as(&format!("{SELECT} WHERE {wh} ORDER BY {order} LIMIT $16 OFFSET $17")))
             .bind(per_page)
             .bind((page - 1) * per_page)
             .fetch_all(ctx.tx.conn())
@@ -587,6 +604,11 @@ pub struct CreateTask {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(value_type = Option<Uuid>)]
     pub assignee_user_id: Option<Option<Uuid>>,
+    /// Custom field values by key (`null` clears one). On create, required
+    /// custom fields must be given.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub custom: Option<Map<String, Value>>,
 }
 
 #[utoipa::path(post, path = "/api/v1/tasks", tag = "work", security(("bearer" = [])),
@@ -643,13 +665,15 @@ pub async fn create(
     }
     let assignee = req.assignee_user_id.unwrap_or(Some(ctx.user.user_id));
     let (branch_id, department_id) = placement_for(&mut ctx, req.project_id, assignee, member).await?;
+    let custom =
+        entity::apply(&mut ctx, "task", &json!({}), Some(&req.custom.clone().unwrap_or_default()), None).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO tasks (company_id, project_id, number, milestone_id, title, description, status, priority,
                             start_date, due_date, estimate_minutes, recurrence, assignee_user_id, branch_id,
-                            department_id, created_by, position)
+                            department_id, created_by, position, custom_data)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
                  (SELECT coalesce(max(position), 0) + $17 FROM tasks
-                   WHERE status = $7 AND project_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL))
+                   WHERE status = $7 AND project_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL), $18)
          RETURNING id",
     )
     .bind(ctx.company_id())
@@ -669,6 +693,7 @@ pub async fn create(
     .bind(department_id)
     .bind(ctx.user.user_id)
     .bind(STEP)
+    .bind(&custom)
     .fetch_one(ctx.tx.conn())
     .await?;
     ctx.audit(&meta, "work.task.created", "task", id, json!({ "title": title, "project_id": req.project_id })).await?;
@@ -714,11 +739,12 @@ async fn spawn_next(ctx: &mut CompanyCtx, t: &Task) -> AppResult<Option<Uuid>> {
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO tasks (company_id, project_id, number, milestone_id, title, description, status, priority,
                             start_date, due_date, estimate_minutes, recurrence, recurrence_parent_id,
-                            assignee_user_id, branch_id, department_id, created_by, position)
+                            assignee_user_id, branch_id, department_id, created_by, position, custom_data)
          SELECT company_id, project_id, $2, NULL, title, description, 'todo', priority, $3, $4, estimate_minutes,
                 recurrence, id, assignee_user_id, branch_id, department_id, created_by,
                 (SELECT coalesce(max(position), 0) + $5 FROM tasks x
-                  WHERE x.status = 'todo' AND x.project_id IS NOT DISTINCT FROM t.project_id AND x.deleted_at IS NULL)
+                  WHERE x.status = 'todo' AND x.project_id IS NOT DISTINCT FROM t.project_id AND x.deleted_at IS NULL),
+                custom_data
            FROM tasks t WHERE id = $1
          RETURNING id",
     )
@@ -769,6 +795,11 @@ pub struct UpdateTask {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(value_type = Option<Recurrence>)]
     pub recurrence: Option<Option<Recurrence>>,
+    /// Custom field values to change, by key (`null` clears one); keys
+    /// left out keep their values.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub custom: Option<Map<String, Value>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -829,7 +860,9 @@ pub async fn update(
     if finishing {
         check_can_finish(&mut ctx, id).await?;
     }
+    let custom = entity::apply(&mut ctx, "task", &cur.custom_data, req.custom.as_ref(), Some(id)).await?;
     let mut changes = Map::new();
+    diff(&mut changes, "custom", cur.custom_data.clone(), custom.clone());
     diff(&mut changes, "title", json!(cur.title), json!(title));
     diff(&mut changes, "description", json!(cur.description), json!(description));
     diff(&mut changes, "status", json!(cur.status), json!(status));
@@ -848,7 +881,7 @@ pub async fn update(
                     position = CASE WHEN $5 <> status THEN
                         (SELECT coalesce(max(x.position), 0) + $12 FROM tasks x WHERE x.status = $5
                             AND x.project_id IS NOT DISTINCT FROM tasks.project_id AND x.deleted_at IS NULL)
-                        ELSE position END
+                        ELSE position END, custom_data = $13
               WHERE id = $1 AND version = $2",
         )
         .bind(id)
@@ -863,6 +896,7 @@ pub async fn update(
         .bind(milestone)
         .bind(&recurrence)
         .bind(STEP)
+        .bind(&custom)
         .execute(ctx.tx.conn())
         .await?
         .rows_affected();

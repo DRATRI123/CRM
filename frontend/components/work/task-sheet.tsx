@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
+import { CustomFieldsSection, useCustomForm, useEntityFields } from "@/components/custom/entity-fields";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Alert, Field } from "@/components/ui/field";
@@ -77,9 +78,12 @@ export function TaskSheet({
   const [key, setKey] = useState<string>();
   const [errors, setErrors] = useState<FormErrors>({ fields: {} });
   const [busy, setBusy] = useState(false);
+  const fieldsDef = useEntityFields("task");
+  const custom = useCustomForm(fieldsDef);
   const k = open ? (task ? `${task.id}:${task.version}` : `new:${preset?.project_id ?? ""}:${preset?.status ?? ""}:${preset?.due_date ?? ""}`) : undefined;
   if (k !== key) {
     setKey(k);
+    custom.reset(task ?? null);
     setForm(initial());
     setErrors({ fields: {} });
   }
@@ -127,6 +131,7 @@ export function TaskSheet({
             estimate_minutes: estimate,
             milestone_id: form.milestone_id || null,
             recurrence: recurrence(),
+            custom: custom.patch(),
           },
         });
         const want = form.assignee === NONE ? null : form.assignee;
@@ -152,6 +157,7 @@ export function TaskSheet({
             recurrence: recurrence() ?? undefined,
             description: form.description || undefined,
             assignee_user_id: form.assignee === NONE ? null : form.assignee || undefined,
+            custom: custom.patch(),
           },
         });
         saved = { ...created, next_task_id: null };
@@ -290,6 +296,9 @@ export function TaskSheet({
             className="w-full resize-y rounded-md border border-border bg-surface-raised px-3 py-2 text-[13.5px] leading-6 outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
           />
         </Field>
+        <div className="sm:col-span-2">
+          <CustomFieldsSection def={fieldsDef} form={custom} errors={errors.fields} members={members} idPrefix="t-cf" />
+        </div>
       </form>
     </Dialog>
   );

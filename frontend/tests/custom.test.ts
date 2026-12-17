@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CustomField, FieldType } from "@/lib/api";
-import { checkFormula, compare, derive, evalFormula, formatRow, parseFormula, references, roundTo, sanitizeView, slugKey } from "@/lib/custom";
+import { checkFormula, compare, derive, evalFormula, formatRow, parseFormula, references, roundTo, sanitizeView, sectionsOf, slugKey } from "@/lib/custom";
 
 function field(key: string, field_type: FieldType, options: CustomField["options"] = {}): CustomField {
   return { id: key, module_id: "m", key, label: key, field_type, required: false, is_unique: false, help_text: null, options, position: 0, archived_at: null, version: 1 };
@@ -96,5 +96,20 @@ describe("conditions", () => {
   it("derives keys like the server", () => {
     expect(slugKey("Purchase Orders!")).toBe("purchase_orders");
     expect(slugKey("2026 plan")).toBe("f_2026_plan");
+  });
+});
+
+describe("form sections", () => {
+  it("keeps active fields in layout order and collects unplaced ones", () => {
+    const archived = { ...field("old", "text"), archived_at: "2026-12-01T00:00:00Z" };
+    const fields = [field("region", "select"), field("gstin", "text"), field("limit", "currency"), archived];
+    const out = sectionsOf(fields, [
+      { title: "Billing", columns: 1, fields: ["gstin", "old", "missing"] },
+      { title: "Empty", columns: 2, fields: ["old"] },
+    ]);
+    expect(out).toEqual([
+      { title: "Billing", columns: 1, fields: ["gstin"] },
+      { title: null, columns: 2, fields: ["region", "limit"] },
+    ]);
   });
 });

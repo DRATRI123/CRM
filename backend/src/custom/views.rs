@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{Condition, Field, OPS, load_fields, load_module, records};
+use super::{Condition, Field, OPS, load_fields, load_user_module, records};
 use crate::{
     auth::invalid,
     authz::catalog::{CUSTOM_RECORDS_VIEW, CUSTOM_VIEWS_SHARE},
@@ -133,7 +133,7 @@ pub struct ViewList {
     responses((status = 200, body = ViewList), (status = 403), (status = 404)))]
 pub async fn list(mut ctx: CompanyCtx, Path(key): Path<String>) -> AppResult<Json<ViewList>> {
     ctx.principal.require(&CUSTOM_RECORDS_VIEW)?;
-    let m = load_module(&mut ctx, &key).await?;
+    let m = load_user_module(&mut ctx, &key).await?;
     let mut data: Vec<View> = sqlx::query_as(&format!(
         "{SELECT} WHERE v.module_id = $1 AND (v.is_shared OR v.owner_user_id = $2)
           ORDER BY v.is_shared DESC, v.position, lower(v.name)"
@@ -184,7 +184,7 @@ pub async fn create(
     if req.is_shared {
         ctx.principal.require(&CUSTOM_VIEWS_SHARE)?;
     }
-    let m = load_module(&mut ctx, &key).await?;
+    let m = load_user_module(&mut ctx, &key).await?;
     let fields = load_fields(&mut ctx, m.id, false).await?;
     let name = clean_required("name", &req.name, 60)?;
     let config = clean_config(&fields, &req.config)?;

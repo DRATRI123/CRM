@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { KanbanSquare, List, ListChecks, Plus, Search } from "lucide-react";
 
+import { CustomListControls, CustomRowValues, useCustomListState } from "@/components/custom/entity-fields";
 import { useMembers } from "@/components/crm/hooks";
 import { Pager } from "@/components/crm/pager";
 import { Button } from "@/components/ui/button";
@@ -58,12 +59,13 @@ function TasksView() {
   }, [q]);
 
   const assignee = who === "me" ? "me" : undefined;
+  const cl = useCustomListState("task");
   const fetcher = useCallback(
-    () => api<TaskPage>(`/api/v1/tasks${query({ assignee, status, priority, project_id: projectId, due, sort, q: debounced, page, per_page: 50 })}`),
-    [api, assignee, status, priority, projectId, due, sort, debounced, page],
+    () => api<TaskPage>(`/api/v1/tasks${query({ assignee, status, priority, project_id: projectId, due, sort, q: debounced, custom: cl.param, page, per_page: 50 })}`),
+    [api, assignee, status, priority, projectId, due, sort, debounced, cl.param, page],
   );
   const list = useResource(active && allowed && view === "list" ? fetcher : null);
-  const filtered = !!(debounced || priority || projectId || due || status !== "open");
+  const filtered = !!(debounced || priority || projectId || due || cl.param || status !== "open");
   const reset = <T,>(fn: (v: T) => void) => (v: T) => {
     fn(v);
     setPage(1);
@@ -154,6 +156,7 @@ function TasksView() {
                     <option value="recent">{t("work.sort.recent")}</option>
                     <option value="title">{t("work.sort.title")}</option>
                   </Select>
+                  <CustomListControls state={cl} members={members} onChange={() => setPage(1)} />
                 </>
               )}
             </div>
@@ -200,7 +203,7 @@ function TasksView() {
                 <>
                   <ul className="divide-y divide-border">
                     {list.data.data.map((task) => (
-                      <TaskRow key={task.id} task={task} showProject={!projectId} />
+                      <TaskRow key={task.id} task={task} showProject={!projectId} extra={<CustomRowValues columns={cl.columns} data={task.custom_data} members={members} className="mt-1.5" />} />
                     ))}
                   </ul>
                   <Pager page={list.data.page} perPage={list.data.per_page} total={list.data.total} onPage={setPage} />

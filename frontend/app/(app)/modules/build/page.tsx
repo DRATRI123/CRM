@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArchiveRestore, Archive, ArrowDown, Blocks, ArrowLeft, ArrowUp, Eye, Pencil, Plus, Settings2, Trash2, X } from "lucide-react";
 
 import { useMembers } from "@/components/crm/hooks";
+import { ENTITY_META } from "@/components/custom/entity-fields";
 import { FieldDialog, fieldTypeIcon } from "@/components/custom/field-dialog";
 import { ModuleIcon } from "@/components/custom/module-icon";
 import { ModuleSheet } from "@/components/custom/module-sheet";
@@ -53,6 +54,7 @@ function Builder() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const m = res.data;
+  const entity = m?.entity ? ENTITY_META[m.entity] : undefined;
   const setModule = (d: ModuleDetail) => res.setData(() => d);
 
   const act = async (fn: () => Promise<ModuleDetail>) => {
@@ -103,23 +105,30 @@ function Builder() {
       <PageHeader
         eyebrow={
           <span className="inline-flex items-center gap-2">
-            <span className="font-mono">{m.key}</span>
+            {entity ? <span>{t("custom.entity.eyebrow")}</span> : <span className="font-mono">{m.key}</span>}
             {!m.is_active && <Badge tone="warning">{t("custom.module.off")}</Badge>}
           </span>
         }
-        title={t("custom.build.title", { name: m.plural_name })}
-        description={m.description ?? t("custom.build.subtitle")}
+        title={entity ? t("custom.entity.buildTitle", { name: t(entity.label) }) : t("custom.build.title", { name: m.plural_name })}
+        description={entity ? t("custom.entity.buildHint") : (m.description ?? t("custom.build.subtitle"))}
         actions={
-          <>
-            <Link href={`/modules/records?m=${m.key}`} className={buttonClass("secondary")}>
+          entity ? (
+            <Link href={entity.href} className={buttonClass("secondary")}>
               <Eye className="size-4" aria-hidden />
-              {t("custom.build.open")}
+              {t("custom.entity.open", { name: t(entity.label) })}
             </Link>
-            <Button onClick={() => setSettings(true)}>
-              <Settings2 className="size-4" aria-hidden />
-              {t("custom.module.settings")}
-            </Button>
-          </>
+          ) : (
+            <>
+              <Link href={`/modules/records?m=${m.key}`} className={buttonClass("secondary")}>
+                <Eye className="size-4" aria-hidden />
+                {t("custom.build.open")}
+              </Link>
+              <Button onClick={() => setSettings(true)}>
+                <Settings2 className="size-4" aria-hidden />
+                {t("custom.module.settings")}
+              </Button>
+            </>
+          )
         }
       />
       {error && (
@@ -222,14 +231,16 @@ function Builder() {
               <p className="mt-2 text-[12px] text-ink-subtle">{t("custom.build.archivedHint")}</p>
             </section>
           )}
-          <section className="mt-10 rounded-lg border border-danger/30 p-4">
-            <h2 className="text-[14px] font-semibold text-danger">{t("custom.build.dangerTitle")}</h2>
-            <p className="mt-1 text-[13px] text-ink-muted">{t("custom.build.dangerHint", { n: m.record_count })}</p>
-            <Button variant="danger" className="mt-3" onClick={() => setDeleting(true)}>
-              <Trash2 className="size-4" aria-hidden />
-              {t("custom.build.delete")}
-            </Button>
-          </section>
+          {!entity && (
+            <section className="mt-10 rounded-lg border border-danger/30 p-4">
+              <h2 className="text-[14px] font-semibold text-danger">{t("custom.build.dangerTitle")}</h2>
+              <p className="mt-1 text-[13px] text-ink-muted">{t("custom.build.dangerHint", { n: m.record_count })}</p>
+              <Button variant="danger" className="mt-3" onClick={() => setDeleting(true)}>
+                <Trash2 className="size-4" aria-hidden />
+                {t("custom.build.delete")}
+              </Button>
+            </section>
+          )}
         </>
       ) : (
         <LayoutEditor module={m} onSaved={setModule} />
@@ -429,7 +440,7 @@ function ModuleHeader({ module }: { module: ModuleDetail }) {
       <ModuleIcon icon={module.icon} color={module.color} size="sm" />
       <div>
         <p className="text-[14px] font-semibold">{t("custom.record.new", { name: module.name })}</p>
-        <p className="font-mono text-[11.5px] text-ink-subtle">{module.number_prefix}-0001</p>
+        {!module.entity && <p className="font-mono text-[11.5px] text-ink-subtle">{module.number_prefix}-0001</p>}
       </div>
     </div>
   );

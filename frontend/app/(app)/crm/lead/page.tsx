@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRightLeft, BadgeCheck, Building2, Mail, MapPin, Pencil, Phone, Search, Trash2, UserRoundCog } from "lucide-react";
 
+import { CustomFieldsCard } from "@/components/custom/entity-fields";
 import { useMembers, useSources, useTagSuggestions } from "@/components/crm/hooks";
 import { LeadSheet } from "@/components/crm/lead-sheet";
 import { OwnerSelect } from "@/components/crm/owner-select";
@@ -378,6 +379,7 @@ function LeadView({ id }: { id: string }) {
             </dl>
             {lead.description && <p className="mt-3 border-t border-border pt-3 text-[13px] leading-6 whitespace-pre-wrap text-ink-muted">{lead.description}</p>}
           </Card>
+          <CustomFieldsCard entity="lead" record={lead} />
         </div>
         <Timeline leadId={lead.id} canLog={lead.status !== "converted"} nameOf={nameOf} onChanged={() => void reload()} />
       </div>

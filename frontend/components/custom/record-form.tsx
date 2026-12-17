@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { CustomField, Member, ModuleDetail, RecordData, RefLabel } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { derive, isVisible, toApiValue, toLocalDateTime } from "@/lib/custom";
+import { derive, isVisible, sectionsOf, toApiValue, toLocalDateTime } from "@/lib/custom";
 import { fieldMessage } from "@/lib/form";
 import { useI18n } from "@/lib/i18n";
 
@@ -65,8 +65,9 @@ export function RecordForm({
   members,
   selfId,
   idPrefix = "rf",
+  errorPrefix = "data",
 }: {
-  module: ModuleDetail;
+  module: Pick<ModuleDetail, "fields" | "layout">;
   values: RecordData;
   onChange: (key: string, value: unknown) => void;
   errors: Record<string, string>;
@@ -75,17 +76,13 @@ export function RecordForm({
   members: Member[];
   selfId?: string;
   idPrefix?: string;
+  /** Validation errors are keyed `<prefix>.<field key>`. */
+  errorPrefix?: string;
 }) {
   const { t } = useI18n();
   const fields = useMemo(() => module.fields.filter((f) => !f.archived_at), [module.fields]);
   const derived = useMemo(() => derive(fields, values), [fields, values]);
-  const sections = useMemo(() => {
-    const placed = new Set(module.layout.flatMap((s) => s.fields));
-    const extra = fields.filter((f) => !placed.has(f.key)).map((f) => f.key);
-    const list = module.layout.map((s) => ({ ...s, fields: s.fields.filter((k) => fields.some((f) => f.key === k)) }));
-    if (extra.length) list.push({ title: null, columns: 2, fields: extra });
-    return list.filter((s) => s.fields.length > 0);
-  }, [module.layout, fields]);
+  const sections = useMemo(() => sectionsOf(fields, module.layout), [module.layout, fields]);
 
   if (fields.length === 0) return <p className="text-[13px] text-ink-muted">{t("custom.record.noFields")}</p>;
 
@@ -100,7 +97,7 @@ export function RecordForm({
               if (!isVisible(f, derived)) return null;
               const id = `${idPrefix}-${f.key}`;
               const label = f.required ? `${f.label} *` : f.label;
-              const err = fieldMessage(f.label, errors[`data.${f.key}`]);
+              const err = fieldMessage(f.label, errors[`${errorPrefix}.${f.key}`]);
               const wide = s.columns === 2 && (f.field_type === "textarea" || f.field_type === "multi_select");
               return (
                 <Field key={f.key} label={label} htmlFor={id} error={err} hint={f.help_text ?? undefined} className={cn(wide && "sm:col-span-2")}>

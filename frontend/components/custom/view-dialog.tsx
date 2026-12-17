@@ -15,7 +15,7 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 export type ColumnKind = FieldType | "builtin_text" | "builtin_number" | "builtin_date" | "builtin_owner";
 
 /** Label and kind of a column (a field or a built-in). */
-export function useColumns(fields: CustomField[]) {
+export function useColumns(fields: CustomField[], withBuiltins = true) {
   const { t } = useI18n();
   const builtins: { key: string; label: string; kind: ColumnKind }[] = [
     { key: "number", label: t("custom.col.number"), kind: "builtin_number" },
@@ -24,11 +24,11 @@ export function useColumns(fields: CustomField[]) {
     { key: "created_at", label: t("custom.col.created"), kind: "builtin_date" },
     { key: "updated_at", label: t("custom.col.updated"), kind: "builtin_date" },
   ];
-  const list = [...builtins, ...fields.filter((f) => !f.archived_at).map((f) => ({ key: f.key, label: f.label, kind: f.field_type as ColumnKind, field: f }))];
+  const list = [...(withBuiltins ? builtins : []), ...fields.filter((f) => !f.archived_at).map((f) => ({ key: f.key, label: f.label, kind: f.field_type as ColumnKind, field: f }))];
   return list as { key: string; label: string; kind: ColumnKind; field?: CustomField }[];
 }
 
-function opsForKind(k: ColumnKind): ConditionOp[] {
+export function opsForKind(k: ColumnKind): ConditionOp[] {
   if (k === "builtin_owner") return ["eq", "neq", "empty", "not_empty"];
   if (k === "builtin_text") return opsFor("text");
   return opsFor(k);
@@ -120,7 +120,7 @@ export function ConditionValue({
   );
 }
 
-function ConditionRow<C extends Condition>({ c, onChange, onRemove, columns, members, children }: { c: C; onChange: (c: C) => void; onRemove: () => void; columns: ReturnType<typeof useColumns>; members: Member[]; children?: React.ReactNode }) {
+export function ConditionRow<C extends Condition>({ c, onChange, onRemove, columns, members, children }: { c: C; onChange: (c: C) => void; onRemove: () => void; columns: ReturnType<typeof useColumns>; members: Member[]; children?: React.ReactNode }) {
   const { t } = useI18n();
   const col = columns.find((x) => x.key === c.field) ?? columns[0]!;
   const ops = opsForKind(col.kind);

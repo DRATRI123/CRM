@@ -5,6 +5,7 @@
 //! typed table: types, required and unique fields, choices, ranges, formula
 //! results and links to other records are all enforced server-side.
 
+pub mod entity;
 pub mod fields;
 pub mod formula;
 pub mod modules;
@@ -143,6 +144,9 @@ pub struct Module {
     #[schema(value_type = Vec<LayoutSection>)]
     pub layout: Value,
     pub is_active: bool,
+    /// Set on the hidden module that holds a built-in record type's custom
+    /// fields: `lead`, `customer`, `opportunity` or `task`.
+    pub entity: Option<String>,
     pub field_count: i64,
     pub record_count: i64,
     pub created_at: DateTime<Utc>,
@@ -168,7 +172,7 @@ fn two() -> u8 {
 
 pub const MODULE_SELECT: &str =
     "SELECT m.id, m.key, m.name, m.plural_name, m.description, m.icon, m.color, m.number_prefix,
-        m.title_field_key, m.layout, m.is_active,
+        m.title_field_key, m.layout, m.is_active, m.entity,
         (SELECT count(*) FROM custom_fields f WHERE f.module_id = m.id AND f.archived_at IS NULL) AS field_count,
         (SELECT count(*) FROM custom_records r WHERE r.module_id = m.id AND r.deleted_at IS NULL) AS record_count,
         m.created_at, m.updated_at, m.version
@@ -187,8 +191,25 @@ pub async fn load_module(ctx: &mut CompanyCtx, key_or_id: &str) -> AppResult<Mod
             .bind(id)
             .fetch_optional(ctx.tx.conn())
             .await?;
-    let m = m.ok_or(AppError::NotFound)?;
+    let m = match m {
+        Some(m) => m,
+        // Entity modules come into being when a builder first opens them.
+        None if can_manage(ctx) && entity::spec(key_or_id).is_some() => {
+            entity::ensure_module(ctx, key_or_id).await?;
+            return Box::pin(load_module(ctx, key_or_id)).await;
+        }
+        None => return Err(AppError::NotFound),
+    };
     if !m.is_active && !can_manage(ctx) {
+        return Err(AppError::NotFound);
+    }
+    Ok(m)
+}
+
+/// A live user module (not the hidden module of a built-in record type).
+pub async fn load_user_module(ctx: &mut CompanyCtx, key_or_id: &str) -> AppResult<Module> {
+    let m = load_module(ctx, key_or_id).await?;
+    if m.entity.is_some() {
         return Err(AppError::NotFound);
     }
     Ok(m)

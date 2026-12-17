@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Building2, CalendarClock, Check, FileText, Pencil, Plus, Trash2, Trophy, UserRoundCog, X } from "lucide-react";
 
+import { CustomFieldsCard } from "@/components/custom/entity-fields";
 import { useMembers } from "@/components/crm/hooks";
 import { OwnerSelect } from "@/components/crm/owner-select";
 import { Timeline } from "@/components/crm/timeline";
@@ -289,6 +290,8 @@ function OpportunityDetail() {
             </dl>
             {o.description && <p className="mt-3 border-t border-border pt-3 text-[13.5px] leading-6 whitespace-pre-wrap text-ink-muted">{o.description}</p>}
           </Card>
+
+          <CustomFieldsCard entity="opportunity" record={o} />
 
           {(can("sales.quotes.view") || can("sales.orders.view")) && (
             <Card>

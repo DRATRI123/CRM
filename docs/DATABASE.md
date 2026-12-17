@@ -140,11 +140,19 @@ Visibility: a task is visible when the role's `work.tasks.view` scope covers its
 
 Visibility: records follow `custom.records.view` scope on the owner placement, plus the records a person created. Formulas are a small safe expression language (`+ − × ÷`, `round`, `min`, `max`, `abs`, `days(from, to)`) parsed identically in Rust and TypeScript; references must be number or date fields and cycles are refused.
 
+## Implemented (Phase 7b — custom fields on built-in records)
+
+| Object | Purpose |
+|---|---|
+| `custom_modules.entity` | `lead`, `customer`, `opportunity` or `task` on the hidden module that holds that record type's custom fields and form layout (key = entity name; those keys are reserved for user modules; created when a builder first opens it). Number prefixes are unique among user modules only. |
+| `leads.custom_data`, `customers.custom_data`, `opportunities.custom_data`, `tasks.custom_data` | jsonb object of custom values by field key, checked by the same engine as module records (types, formulas, visibility, required, links, unique values) when a create or an update carries `custom`; edits that leave `custom` out never re-check it. Recurring tasks copy them to the next occurrence. |
+
+Lists (`/leads`, `/customers`, `/tasks`, `/opportunities` and the board) accept `custom` — a JSON list of conditions on custom fields. Single-record responses carry `custom_refs`, labels of the people, customers and records the values link to.
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 7b Customisation | Custom fields on built-in records (leads, customers, opportunities, tasks) reusing `custom_fields` definitions |
 | 8 Automation | `workflows`, `workflow_versions`, `workflow_executions`, `workflow_step_logs`, `approval_definitions`, `approval_requests`, `approval_steps` |
 | 9–11 | `dashboards`, `dashboard_widgets`, `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
 

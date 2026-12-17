@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Blocks, Plus, Settings2 } from "lucide-react";
 
+import { ENTITY_META } from "@/components/custom/entity-fields";
 import { ModuleIcon } from "@/components/custom/module-icon";
 import { ModuleSheet } from "@/components/custom/module-sheet";
 import { Badge } from "@/components/ui/badge";
@@ -96,6 +97,35 @@ export default function ModulesPage() {
             </li>
           ))}
         </ul>
+      )}
+      {d?.can_manage && d.entities.length > 0 && (
+        <section className="mt-8" aria-labelledby="builtin-title">
+          <h2 id="builtin-title" className="text-[15px] font-semibold">
+            {t("custom.entity.hubTitle")}
+          </h2>
+          <p className="mt-0.5 mb-3 text-[13px] text-ink-muted">{t("custom.entity.hubHint")}</p>
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {d.entities.map((e) => {
+              const meta = ENTITY_META[e.entity];
+              const Icon = meta.icon;
+              return (
+                <li key={e.entity}>
+                  <Card className="relative flex items-center gap-3 p-4 transition-colors hover:border-border-strong">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-sunken text-ink-muted">
+                      <Icon className="size-[18px]" aria-hidden />
+                    </span>
+                    <div className="min-w-0">
+                      <Link href={`/modules/build?m=${e.entity}`} className="block truncate text-[14px] font-semibold after:absolute after:inset-0">
+                        {t(meta.label)}
+                      </Link>
+                      <p className="text-[12.5px] text-ink-muted">{e.field_count ? t("custom.entity.customCount", { n: e.field_count }) : t("custom.entity.noneYet")}</p>
+                    </div>
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
       <ModuleSheet open={creating} module={null} onClose={() => setCreating(false)} onSaved={(m) => router.push(`/modules/build?m=${m.key}`)} />
     </>

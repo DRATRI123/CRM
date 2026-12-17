@@ -7,7 +7,11 @@ use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{Field, LayoutSection, MODULE_SELECT, Module, can_manage, load_fields, load_module, slug};
+use super::{
+    Field, LayoutSection, MODULE_SELECT, Module, can_manage,
+    entity::{EntitySummary, spec},
+    load_fields, load_module, slug,
+};
 use crate::{
     auth::invalid,
     authz::catalog::{CUSTOM_MODULES_MANAGE, CUSTOM_RECORDS_CREATE, CUSTOM_RECORDS_VIEW},
@@ -48,6 +52,9 @@ pub const ICONS: [&str; 24] = [
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ModuleList {
     pub data: Vec<Module>,
+    /// Built-in record types (`lead`, `customer`, `opportunity`, `task`)
+    /// with their custom field counts; builders only.
+    pub entities: Vec<EntitySummary>,
     pub can_manage: bool,
 }
 
@@ -60,13 +67,15 @@ pub async fn list(mut ctx: CompanyCtx) -> AppResult<Json<ModuleList>> {
         ctx.principal.require(&CUSTOM_RECORDS_VIEW)?;
     }
     let data: Vec<Module> = sqlx::query_as(&format!(
-        "{MODULE_SELECT} WHERE m.deleted_at IS NULL AND ($1 OR m.is_active) ORDER BY lower(m.plural_name)"
+        "{MODULE_SELECT} WHERE m.deleted_at IS NULL AND m.entity IS NULL AND ($1 OR m.is_active)
+          ORDER BY lower(m.plural_name)"
     ))
     .bind(manage)
     .fetch_all(ctx.tx.conn())
     .await?;
+    let entities = if manage { super::entity::summaries(&mut ctx).await? } else { Vec::new() };
     ctx.commit().await?;
-    Ok(Json(ModuleList { data, can_manage: manage }))
+    Ok(Json(ModuleList { data, entities, can_manage: manage }))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -126,7 +135,13 @@ fn clean_key(raw: &str) -> AppResult<String> {
         && k.len() <= 40
         && k.starts_with(|c: char| c.is_ascii_lowercase())
         && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if ok { Ok(k) } else { Err(invalid("key", "use 2–40 lower-case letters, digits or _, starting with a letter")) }
+    if !ok {
+        return Err(invalid("key", "use 2–40 lower-case letters, digits or _, starting with a letter"));
+    }
+    if spec(&k).is_some() {
+        return Err(invalid("key", "is reserved for a built-in record type"));
+    }
+    Ok(k)
 }
 
 fn clean_prefix(raw: &str) -> AppResult<String> {
@@ -305,6 +320,21 @@ pub async fn update(
     if cur.version != req.version {
         return Err(stale());
     }
+    // A built-in record type keeps its name, numbering and title; only its
+    // form layout is configurable.
+    if cur.entity.is_some() {
+        let other = req.name.is_some()
+            || req.plural_name.is_some()
+            || req.description.is_some()
+            || req.icon.is_some()
+            || req.color.is_some()
+            || req.number_prefix.is_some()
+            || req.title_field_key.is_some()
+            || req.is_active.is_some();
+        if other {
+            return Err(invalid("module", "only the layout of a built-in record type can change"));
+        }
+    }
     let fields = load_fields(&mut ctx, cur.id, false).await?;
     let name = match &req.name {
         Some(n) => clean_required("name", n, 60)?,
@@ -390,6 +420,9 @@ pub async fn update(
 pub async fn delete(mut ctx: CompanyCtx, meta: ClientMeta, Path(key): Path<String>) -> AppResult<StatusCode> {
     ctx.principal.require(&CUSTOM_MODULES_MANAGE)?;
     let m = load_module(&mut ctx, &key).await?;
+    if m.entity.is_some() {
+        return Err(invalid("module", "a built-in record type cannot be deleted"));
+    }
     // Other modules may link here.
     let linked: Option<String> = sqlx::query_scalar(
         "SELECT mm.name || ' → ' || f.label FROM custom_fields f JOIN custom_modules mm ON mm.id = f.module_id
@@ -434,5 +467,7 @@ mod tests {
         assert!(clean_prefix("TOOLONGPREFIX").is_err());
         assert_eq!(default_prefix("Purchase order"), "PUR");
         assert_eq!(default_prefix("123"), "REC");
+        assert!(clean_key("customer").is_err());
+        assert!(clean_key("customers").is_ok());
     }
 }

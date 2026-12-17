@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRightLeft, Building, Globe, Magnet, Mail, MapPin, Pencil, Phone, Plus, Power, Receipt, Star, Trash2, UserRound } from "lucide-react";
 
+import { CustomFieldsCard } from "@/components/custom/entity-fields";
 import { CustomerSheet } from "@/components/crm/customer-sheet";
 import { useMembers, useSources, useTagSuggestions } from "@/components/crm/hooks";
 import { OwnerSelect } from "@/components/crm/owner-select";
@@ -402,6 +403,8 @@ function CustomerView({ id }: { id: string }) {
               </div>
             )}
           </Card>
+
+          <CustomFieldsCard entity="customer" record={c} />
 
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3">

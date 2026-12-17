@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Check, Hand, Link2, Lock, Pencil, Plus, Repeat, Trash2, X } from "lucide-react";
 
+import { CustomFieldsCard } from "@/components/custom/entity-fields";
 import { useMembers } from "@/components/crm/hooks";
 import { MemberAvatar } from "@/components/org/member-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -164,6 +165,7 @@ function TaskView({ id }: { id: string }) {
               <p className="text-[13.5px] text-ink-subtle">{t("work.task.noDescription")}</p>
             )}
           </Card>
+          <CustomFieldsCard entity="task" record={task} />
           <Checklist task={task} onChange={res.reload} onError={setError} />
           <Card className="p-5">
             <div className="mb-3 flex items-center justify-between">

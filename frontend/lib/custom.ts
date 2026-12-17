@@ -4,7 +4,7 @@
  * conditional formatting — before anything is saved. The server stays the
  * authority; these only keep the form honest while typing.
  */
-import type { Condition, ConditionOp, CustomField, FieldType, FormatRule, FormatTone, RecordData, ViewConfig } from "./api";
+import type { Condition, ConditionOp, CustomField, FieldType, FormatRule, FormatTone, LayoutSection, RecordData, ViewConfig } from "./api";
 
 export const FIELD_TYPES: FieldType[] = [
   "text",
@@ -526,4 +526,15 @@ export function swap<T>(list: readonly T[], i: number, j: number): T[] {
   if (i < 0 || j < 0 || i >= out.length || j >= out.length) return out;
   [out[i], out[j]] = [out[j]!, out[i]!];
   return out;
+}
+
+/** Form sections with only active fields; fields missing from the layout go in a final untitled section. */
+export function sectionsOf(fields: CustomField[], layout: LayoutSection[]): LayoutSection[] {
+  const active = fields.filter((f) => !f.archived_at);
+  const has = (k: string) => active.some((f) => f.key === k);
+  const placed = new Set(layout.flatMap((s) => s.fields));
+  const extra = active.filter((f) => !placed.has(f.key)).map((f) => f.key);
+  const list = layout.map((s) => ({ ...s, fields: s.fields.filter(has) }));
+  if (extra.length) list.push({ title: null, columns: 2, fields: extra });
+  return list.filter((s) => s.fields.length > 0);
 }

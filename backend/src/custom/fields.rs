@@ -7,9 +7,10 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::{
-    Choice, Condition, FIELD_TYPES, Field, FieldOptions, LayoutSection, OPS, formula, is_numeric, load_fields,
+    Choice, Condition, FIELD_TYPES, Field, FieldOptions, LayoutSection, Module, OPS, formula, is_numeric, load_fields,
     load_module,
     modules::{ModuleDetail, detail},
+    records::Store,
     slug,
 };
 use crate::{
@@ -126,7 +127,7 @@ async fn clean_options(
             Some("module") => {
                 let id = o.module_id.ok_or_else(|| invalid("options.module_id", "choose the module to link to"))?;
                 let ok: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM custom_modules WHERE id = $1 AND deleted_at IS NULL)",
+                    "SELECT EXISTS (SELECT 1 FROM custom_modules WHERE id = $1 AND deleted_at IS NULL AND entity IS NULL)",
                 )
                 .bind(id)
                 .fetch_one(ctx.tx.conn())
@@ -194,13 +195,17 @@ async fn clean_options(
 }
 
 /// Reject making a field unique while records share a value.
-async fn ensure_unique_possible(ctx: &mut CompanyCtx, module_id: Uuid, key: &str) -> AppResult<()> {
-    let dup: Option<String> = sqlx::query_scalar(
-        "SELECT lower(data->>$2) FROM custom_records
-          WHERE module_id = $1 AND deleted_at IS NULL AND data ? $2
+async fn ensure_unique_possible(ctx: &mut CompanyCtx, m: &Module, key: &str) -> AppResult<()> {
+    let st = Store::of(m);
+    let dup: Option<String> = sqlx::query_scalar(&format!(
+        "SELECT lower({data}->>$2) FROM {table}
+          WHERE {scope} AND deleted_at IS NULL AND {data} ? $2
           GROUP BY 1 HAVING count(*) > 1 LIMIT 1",
-    )
-    .bind(module_id)
+        data = st.data,
+        table = st.table,
+        scope = st.scope,
+    ))
+    .bind(m.id)
     .bind(key)
     .fetch_optional(ctx.tx.conn())
     .await?;
@@ -327,7 +332,11 @@ pub async fn create(
     .await?;
     set_layout(&mut ctx, m.id, &append_to_layout(&m.layout, &fkey)).await?;
     // A new field with a default title is the natural title.
-    if m.title_field_key.is_none() && req.field_type == "text" && !active.iter().any(|f| f.field_type == "text") {
+    if m.entity.is_none()
+        && m.title_field_key.is_none()
+        && req.field_type == "text"
+        && !active.iter().any(|f| f.field_type == "text")
+    {
         sqlx::query("UPDATE custom_modules SET title_field_key = $2 WHERE id = $1")
             .bind(m.id)
             .bind(&fkey)
@@ -407,7 +416,8 @@ pub async fn update(
     let required = req.required.unwrap_or(cur.required) && cur.field_type != "formula";
     let unique = req.is_unique.unwrap_or(cur.is_unique) && !NO_UNIQUE.contains(&cur.field_type.as_str());
     if unique && !cur.is_unique {
-        ensure_unique_possible(&mut ctx, cur.module_id, &cur.key).await?;
+        let m = load_module(&mut ctx, &cur.module_id.to_string()).await?;
+        ensure_unique_possible(&mut ctx, &m, &cur.key).await?;
     }
     let help = match &req.help_text {
         None => cur.help_text.clone(),
@@ -565,17 +575,21 @@ pub async fn delete(mut ctx: CompanyCtx, meta: ClientMeta, Path(id): Path<Uuid>)
     if f.archived_at.is_none() {
         return Err(invalid("field", "archive the field before deleting it"));
     }
-    let n: i64 = sqlx::query_scalar(
-        "WITH u AS (UPDATE custom_records SET data = data - $2 WHERE module_id = $1 AND data ? $2 RETURNING 1)
+    let m = load_module(&mut ctx, &f.module_id.to_string()).await?;
+    let st = Store::of(&m);
+    let n: i64 = sqlx::query_scalar(&format!(
+        "WITH u AS (UPDATE {table} SET {data} = {data} - $2 WHERE {scope} AND {data} ? $2 RETURNING 1)
          SELECT count(*) FROM u",
-    )
-    .bind(f.module_id)
+        data = st.data,
+        table = st.table,
+        scope = st.scope,
+    ))
+    .bind(m.id)
     .bind(&f.key)
     .fetch_one(ctx.tx.conn())
     .await?;
     sqlx::query("DELETE FROM custom_fields WHERE id = $1").bind(id).execute(ctx.tx.conn()).await?;
     ctx.audit(&meta, "custom.field.deleted", "custom_field", id, json!({ "key": f.key, "values_removed": n })).await?;
-    let m = load_module(&mut ctx, &f.module_id.to_string()).await?;
     let d = detail(&mut ctx, m).await?;
     ctx.commit().await?;
     Ok(Json(d))

@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
+import { CustomFieldsSection, useCustomForm, useEntityFields } from "@/components/custom/entity-fields";
 import { AddressFields } from "@/components/org/address-fields";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -76,9 +77,12 @@ export function LeadSheet({
   const [busy, setBusy] = useState(false);
   const [dupes, setDupes] = useState(0);
   const [anyway, setAnyway] = useState(false);
+  const fieldsDef = useEntityFields("lead");
+  const custom = useCustomForm(fieldsDef);
   const k = open ? (lead ? `${lead.id}:${lead.version}` : "new") : undefined;
   if (k !== key) {
     setKey(k);
+    custom.reset(lead ?? null);
     setForm(initial(lead, myId));
     setErrors({ fields: {} });
     setAnyway(false);
@@ -103,6 +107,7 @@ export function LeadSheet({
       description: form.description,
       tags: form.tags,
       address: form.address,
+      custom: custom.patch(),
     };
     try {
       const saved = lead
@@ -204,6 +209,9 @@ export function LeadSheet({
         <div className="sm:col-span-2">
           <AddressFields idPrefix="l-addr" value={form.address} onChange={(a) => set("address", a)} />
           {errors.fields.address && <p className="mt-1.5 text-[12.5px] text-danger">{fieldMessage(t("address.title"), errors.fields.address)}</p>}
+        </div>
+        <div className="sm:col-span-2">
+          <CustomFieldsSection def={fieldsDef} form={custom} errors={errors.fields} members={members} idPrefix="l-cf" />
         </div>
       </form>
     </Dialog>

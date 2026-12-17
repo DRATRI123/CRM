@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useState, type DragEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRightLeft, CalendarClock, KanbanSquare, Plus, Search } from "lucide-react";
 
+import { CustomListControls, CustomRowValues, useCustomListState } from "@/components/custom/entity-fields";
 import { useMembers } from "@/components/crm/hooks";
 import { MemberAvatar } from "@/components/org/member-avatar";
 import { usePipelines } from "@/components/sales/hooks";
@@ -47,9 +48,10 @@ export default function PipelineBoardPage() {
     return () => clearTimeout(h);
   }, [q]);
 
+  const cl = useCustomListState("opportunity");
   const fetcher = useCallback(
-    () => api<Board>(`/api/v1/opportunities/board${query({ pipeline_id: pipelineId, owner: who === "mine" ? "me" : undefined, q: debounced })}`),
-    [api, pipelineId, who, debounced],
+    () => api<Board>(`/api/v1/opportunities/board${query({ pipeline_id: pipelineId, owner: who === "mine" ? "me" : undefined, q: debounced, custom: cl.param })}`),
+    [api, pipelineId, who, debounced, cl.param],
   );
   const board = useResource(active && allowed ? fetcher : null);
   const [dragging, setDragging] = useState<Opportunity | null>(null);
@@ -154,6 +156,7 @@ export default function PipelineBoardPage() {
                     ))}
                 </Select>
               )}
+              <CustomListControls state={cl} members={members} />
             </div>
             <div className="relative lg:w-72">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle" aria-hidden />
@@ -254,6 +257,7 @@ export default function PipelineBoardPage() {
                               setDrop(null);
                             }}
                             onMove={() => setMoving(o)}
+                            extra={<CustomRowValues columns={cl.columns} data={o.custom_data} members={members} className="mt-1.5" />}
                           />
                         </li>
                       ))}
@@ -310,6 +314,7 @@ function Card({
   onDragStart,
   onDragEnd,
   onMove,
+  extra,
 }: {
   o: Opportunity;
   stage: Stage;
@@ -318,6 +323,7 @@ function Card({
   onDragStart: () => void;
   onDragEnd: () => void;
   onMove: () => void;
+  extra?: ReactNode;
 }) {
   const { t, formatRelative } = useI18n();
   const overdue = stage.kind === "open" && isPast(o.expected_close_date);
@@ -339,6 +345,7 @@ function Card({
         {o.title}
       </Link>
       <p className="mt-0.5 truncate text-[12.5px] text-ink-subtle">{o.customer_name ?? o.lead_name ?? t("sales.opp.noCustomer")}</p>
+      {extra}
       <div className="mt-2.5 flex items-center justify-between gap-2">
         <span className="font-mono text-[13px] font-medium tabular-nums">{money(o.amount, o.currency)}</span>
         <div className="flex items-center gap-1.5">
