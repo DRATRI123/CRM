@@ -19,3 +19,14 @@ export function toFormErrors(e: unknown, fallback = "Something went wrong. Try a
 export function fieldMessage(label: string, msg: string | undefined): string | undefined {
   return msg ? `${label} ${msg}` : undefined;
 }
+
+/**
+ * One sentence for an action that has no form to show field errors on
+ * (a board move, a checkbox): the form message, else the first field's.
+ */
+export function actionError(e: unknown, fallback: string): string {
+  const f = toFormErrors(e, fallback);
+  if (f.form) return f.form;
+  const first = Object.values(f.fields)[0];
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) + (/[.!?]$/.test(first) ? "" : ".") : fallback;
+}

@@ -21,7 +21,9 @@ use tower_http::{
     timeout::TimeoutLayer,
 };
 
-use crate::{auth, company, config::Config, crm, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter, sales};
+use crate::{
+    auth, company, config::Config, crm, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter, sales, work,
+};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -150,7 +152,34 @@ pub fn router(state: AppState) -> Router {
         .route("/sales-orders/{id}", get(sales::orders::get).patch(sales::orders::update))
         .route("/sales-orders/{id}/status", post(sales::orders::set_status))
         .route("/sales-targets", get(sales::targets::list).post(sales::targets::create))
-        .route("/sales-targets/{id}", patch(sales::targets::update).delete(sales::targets::delete));
+        .route("/sales-targets/{id}", patch(sales::targets::update).delete(sales::targets::delete))
+        .route("/work/summary", get(work::summary))
+        .route("/projects", get(work::projects::list).post(work::projects::create))
+        .route("/projects/{id}", get(work::projects::get).patch(work::projects::update).delete(work::projects::delete))
+        .route("/projects/{id}/members", post(work::projects::add_member_route))
+        .route("/projects/{id}/members/{user_id}", delete(work::projects::remove_member))
+        .route("/projects/{id}/milestones", post(work::projects::create_milestone))
+        .route("/projects/{id}/timeline", get(work::projects::timeline))
+        .route("/milestones/{id}", patch(work::projects::update_milestone).delete(work::projects::delete_milestone))
+        .route("/tasks", get(work::tasks::list).post(work::tasks::create))
+        .route("/tasks/board", get(work::tasks::board))
+        .route("/tasks/{id}", get(work::tasks::get).patch(work::tasks::update).delete(work::tasks::delete))
+        .route("/tasks/{id}/move", post(work::tasks::move_card))
+        .route("/tasks/{id}/assign", post(work::tasks::assign))
+        .route("/tasks/{id}/dependencies", post(work::tasks::add_dependency))
+        .route("/tasks/{id}/dependencies/{depends_on_id}", delete(work::tasks::remove_dependency))
+        .route("/tasks/{id}/checklist", post(work::tasks::add_checklist_item))
+        .route(
+            "/checklist-items/{id}",
+            patch(work::tasks::update_checklist_item).delete(work::tasks::delete_checklist_item),
+        )
+        .route("/tasks/{id}/comments", post(work::tasks::add_comment))
+        .route("/task-comments/{id}", delete(work::tasks::delete_comment))
+        .route("/tasks/{id}/timer", post(work::time::start))
+        .route("/timer", get(work::time::current))
+        .route("/timer/stop", post(work::time::stop))
+        .route("/time-entries", get(work::time::list).post(work::time::create))
+        .route("/time-entries/{id}", patch(work::time::update).delete(work::time::delete));
 
     Router::new()
         .route("/health/live", get(health::live))

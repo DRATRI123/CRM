@@ -142,6 +142,16 @@ permissions! {
     SALES_PIPELINES_MANAGE     = ("sales",   "pipelines",   manage,    "Manage pipelines and their stages", false),
     SALES_TARGETS_VIEW         = ("sales",   "targets",     view,      "View sales targets, achievement and commission", false),
     SALES_TARGETS_MANAGE       = ("sales",   "targets",     manage,    "Set sales targets and commission rates", true),
+    WORK_PROJECTS_VIEW         = ("work",    "projects",    view,      "View projects", false),
+    WORK_PROJECTS_CREATE       = ("work",    "projects",    create,    "Create projects", false),
+    WORK_PROJECTS_EDIT         = ("work",    "projects",    edit,      "Edit projects, members and milestones", false),
+    WORK_PROJECTS_DELETE       = ("work",    "projects",    delete,    "Delete projects", true),
+    WORK_TASKS_VIEW            = ("work",    "tasks",       view,      "View tasks", false),
+    WORK_TASKS_CREATE          = ("work",    "tasks",       create,    "Create tasks", false),
+    WORK_TASKS_EDIT            = ("work",    "tasks",       edit,      "Edit tasks, move them on the board and log time", false),
+    WORK_TASKS_DELETE          = ("work",    "tasks",       delete,    "Delete tasks", true),
+    WORK_TASKS_ASSIGN          = ("work",    "tasks",       assign,    "Assign tasks to other people", false),
+    WORK_TIME_VIEW             = ("work",    "time",        view,      "View time logged by other people", false),
 }
 
 /// Look up a permission by its key.

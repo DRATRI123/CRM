@@ -14,6 +14,7 @@ use crate::company::{audit_log, branches, departments, invitations, members, pro
 use crate::crm::{self as crm_mod, activities, customers, leads, segments, sources};
 use crate::hr::{attendance, compensation, holidays, leave, profiles as hr_profiles, shifts};
 use crate::sales::{self as sales_mod, lines as sales_lines, opportunities, orders, pipelines, quotations, targets};
+use crate::work::{self as work_mod, projects as work_projects, tasks as work_tasks, time as work_time};
 use utoipa::{
     Modify,
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
@@ -75,6 +76,16 @@ impl Modify for BearerAuth {
         quotations::convert, quotations::delete,
         orders::list, orders::get, orders::create, orders::update, orders::set_status,
         targets::list, targets::create, targets::update, targets::delete,
+        work_mod::summary, work_projects::list, work_projects::get, work_projects::create, work_projects::update,
+        work_projects::delete, work_projects::add_member_route, work_projects::remove_member,
+        work_projects::create_milestone, work_projects::update_milestone, work_projects::delete_milestone,
+        work_projects::timeline,
+        work_tasks::list, work_tasks::board, work_tasks::get, work_tasks::create, work_tasks::update,
+        work_tasks::move_card, work_tasks::assign, work_tasks::delete, work_tasks::add_dependency,
+        work_tasks::remove_dependency, work_tasks::add_checklist_item, work_tasks::update_checklist_item,
+        work_tasks::delete_checklist_item, work_tasks::add_comment, work_tasks::delete_comment,
+        work_time::current, work_time::start, work_time::stop, work_time::create, work_time::update,
+        work_time::delete, work_time::list,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -116,6 +127,18 @@ impl Modify for BearerAuth {
         quotations::OrderCreated, orders::SalesOrder, orders::SalesOrderDetail, orders::SalesOrderPage,
         orders::CreateOrder, orders::UpdateOrder, orders::OrderStatus, targets::SalesTarget, targets::TargetList,
         targets::CreateTarget, targets::UpdateTarget,
+        work_mod::WorkSummary, work_mod::UpcomingTask, work_mod::Recurrence,
+        work_projects::Project, work_projects::ProjectPage, work_projects::ProjectDetail, work_projects::ProjectMember,
+        work_projects::Milestone, work_projects::CreateProject, work_projects::UpdateProject, work_projects::AddMember,
+        work_projects::CreateMilestone, work_projects::UpdateMilestone, work_projects::TimelineTask,
+        work_projects::Dependency, work_projects::Timeline,
+        work_tasks::Task, work_tasks::TaskPage, work_tasks::TaskColumn, work_tasks::TaskBoard, work_tasks::TaskLink,
+        work_tasks::ChecklistItem, work_tasks::Comment, work_tasks::TaskDetail, work_tasks::CreateTask,
+        work_tasks::UpdateTask, work_tasks::TaskSaved, work_tasks::MoveTask, work_tasks::MovedTask,
+        work_tasks::AssignTask, work_tasks::AddDependency, work_tasks::NewChecklistItem,
+        work_tasks::UpdateChecklistItem, work_tasks::NewComment,
+        work_time::TimeEntry, work_time::StartTimer, work_time::CreateTimeEntry, work_time::UpdateTimeEntry,
+        work_time::TimeSheet,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),
@@ -127,6 +150,7 @@ impl Modify for BearerAuth {
         (name = "hr", description = "Employee profiles, compensation, shifts, holidays, attendance and leave"),
         (name = "crm", description = "Leads, customers, contacts, addresses, the activity timeline and segments"),
         (name = "sales", description = "Pipelines, opportunities, quotations, sales orders and targets"),
+        (name = "work", description = "Projects, milestones, tasks, dependencies, checklists, comments and time tracking"),
     )
 )]
 pub struct ApiDoc;

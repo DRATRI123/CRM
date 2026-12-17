@@ -776,3 +776,171 @@ export type SalesSummary = {
     expected_close_date: string | null;
   }[];
 };
+
+// ---------------------------------------------------------------------------
+// Work: projects, tasks and time (Phase 6b)
+// ---------------------------------------------------------------------------
+
+export type ProjectStatus = "planned" | "active" | "on_hold" | "completed" | "cancelled";
+export type TaskStatus = "todo" | "in_progress" | "review" | "done";
+export type TaskPriority = "low" | "medium" | "high" | "urgent";
+export type RecurrenceFreq = "daily" | "weekly" | "monthly";
+export type Recurrence = { freq: RecurrenceFreq; interval: number; until?: string | null };
+
+export type Project = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  status: ProjectStatus;
+  start_date: string | null;
+  due_date: string | null;
+  color: string;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  branch_id: string | null;
+  department_id: string | null;
+  member_count: number;
+  task_count: number;
+  done_count: number;
+  overdue_count: number;
+  logged_minutes: number;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  is_member: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
+  can_create_tasks: boolean;
+};
+export type ProjectPage = { data: Project[]; total: number; page: number; per_page: number; can_create: boolean };
+export type ProjectMember = { user_id: string; name: string; job_title: string | null; open_tasks: number; added_at: string };
+export type Milestone = {
+  id: string;
+  project_id: string;
+  name: string;
+  due_date: string;
+  completed_at: string | null;
+  task_count: number;
+  done_count: number;
+  version: number;
+};
+export type ProjectDetail = Project & { members: ProjectMember[]; milestones: Milestone[] };
+
+export type Task = {
+  id: string;
+  project_id: string | null;
+  project_name: string | null;
+  project_color: string | null;
+  number: number | null;
+  key: string | null;
+  milestone_id: string | null;
+  milestone_name: string | null;
+  title: string;
+  description: string | null;
+  status: TaskStatus;
+  priority: TaskPriority;
+  start_date: string | null;
+  due_date: string | null;
+  estimate_minutes: number | null;
+  logged_minutes: number;
+  position: number;
+  completed_at: string | null;
+  recurrence: Recurrence | null;
+  recurrence_parent_id: string | null;
+  assignee_user_id: string | null;
+  assignee_name: string | null;
+  branch_id: string | null;
+  department_id: string | null;
+  created_by: string | null;
+  created_by_name: string | null;
+  checklist_total: number;
+  checklist_done: number;
+  comment_count: number;
+  blocked: boolean;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  can_edit: boolean;
+};
+export type TaskPage = { data: Task[]; total: number; page: number; per_page: number };
+export type TaskColumn = { status: TaskStatus; count: number; items: Task[] };
+export type TaskBoard = { columns: TaskColumn[]; can_create: boolean };
+export type TaskLink = { id: string; key: string | null; title: string; status: TaskStatus };
+export type ChecklistItem = { id: string; body: string; done: boolean; sort_order: number };
+export type TaskComment = {
+  id: string;
+  author_user_id: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+  edited_at: string | null;
+  can_delete: boolean;
+};
+export type TimeEntry = {
+  id: string;
+  task_id: string;
+  task_key: string | null;
+  task_title: string;
+  project_id: string | null;
+  project_name: string | null;
+  project_color: string | null;
+  user_id: string;
+  user_name: string;
+  started_at: string;
+  ended_at: string | null;
+  minutes: number;
+  running: boolean;
+  note: string | null;
+  version: number;
+  can_edit: boolean;
+};
+export type TaskDetail = Task & {
+  depends_on: TaskLink[];
+  blocking: TaskLink[];
+  checklist: ChecklistItem[];
+  comments: TaskComment[];
+  time_entries: TimeEntry[];
+};
+export type TaskSaved = TaskDetail & { next_task_id: string | null };
+export type MovedTask = Task & { next_task_id: string | null };
+export type TimelineTask = {
+  id: string;
+  key: string;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  start_date: string | null;
+  due_date: string | null;
+  milestone_id: string | null;
+  assignee_user_id: string | null;
+  assignee_name: string | null;
+  version: number;
+  can_edit: boolean;
+};
+export type Timeline = { project: Project; tasks: TimelineTask[]; dependencies: { task_id: string; depends_on_id: string }[]; milestones: Milestone[] };
+export type TimeSheet = { from: string; to: string; data: TimeEntry[]; total_minutes: number; can_view_others: boolean };
+export type UpcomingTask = {
+  id: string;
+  key: string | null;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  due_date: string | null;
+  project_name: string | null;
+  project_color: string | null;
+};
+export type WorkSummary = {
+  today: string;
+  open_count: number;
+  overdue_count: number;
+  due_today: number;
+  due_this_week: number;
+  done_this_week: number;
+  logged_minutes_this_week: number;
+  active_projects: number;
+  upcoming: UpcomingTask[];
+  running_timer: TimeEntry | null;
+};

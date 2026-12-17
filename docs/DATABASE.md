@@ -115,11 +115,24 @@ All auth tables are **per-user** (no `company_id`) and protected by an `own_rows
 | `sales_targets` | Per person and period (unique), target amount, commission rate 0–100 %; achievement is computed live from non-cancelled orders. |
 | `app_seed_sales_defaults(company, name, stages)` | Seeds the default pipeline at provisioning (existing companies were backfilled). |
 
+## Implemented (Phase 6b — projects, tasks and time)
+
+| Object | Purpose |
+|---|---|
+| `projects` | Code (`^[A-Z][A-Z0-9]{1,9}$`, unique among live projects) used to number tasks (`CLN-12`), name, optional customer, status `planned/active/on_hold/completed/cancelled`, dates, colour, owner placement, `next_task_number` (ignored by the version trigger), soft delete (also soft-deletes its tasks). |
+| `project_members` | Who works on a project. Members see the project and every task in it even when their role scope would not; the owner cannot be removed. |
+| `milestones` | Named dates in a project with an optional completion time; tasks may point at one through a composite FK that keeps both in the same project. |
+| `tasks` | Personal (no project) or numbered within a project; status `todo/in_progress/review/done` with `completed_at` set exactly when done; priority; start / due dates; estimate; board `position`; assignee placement; `recurrence` (`daily/weekly/monthly`, interval, until) — finishing a repeating task creates the next one with a fresh copy of its checklist. |
+| `task_dependencies` | Finish-to-start links within one project (or between personal tasks); cycles are refused with a recursive check and a task cannot be marked done while something it waits for is open. |
+| `task_checklist_items`, `task_comments` | Ordered steps (max 100 per task) and discussion; comments are deleted by their author or someone who may delete the task. |
+| `time_entries` | Timer sessions and hand-logged entries (1–1440 minutes, never in the future). A running entry has no end and no minutes; a partial unique index allows one running timer per person and company. Starting a timer stops the running one and moves a to-do task to in progress. |
+
+Visibility: a task is visible when the role's `work.tasks.view` scope covers its assignee placement, or the caller created it, or is a member of its project. Everyone's time requires `work.time.view`; without it a timesheet lists the caller's own entries only.
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 6b Projects & tasks | `projects`, `milestones`, `tasks` (+ dependencies, checklists, recurrence), `time_entries`, `comments`, `attachments` |
 | 7 Customisation | `custom_field_definitions`, `custom_modules`, `custom_records`, `form_definitions`, `saved_views` |
 | 8 Automation | `workflows`, `workflow_versions`, `workflow_executions`, `workflow_step_logs`, `approval_definitions`, `approval_requests`, `approval_steps` |
 | 9–11 | `dashboards`, `dashboard_widgets`, `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |

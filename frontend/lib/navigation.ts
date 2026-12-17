@@ -1,5 +1,10 @@
 import {
   Activity,
+  CalendarRange,
+  CheckSquare,
+  FolderKanban,
+  Hourglass,
+  ListChecks,
   BarChart3,
   FileText,
   KanbanSquare,
@@ -85,6 +90,16 @@ export const navigation: NavSection[] = [
     ],
   },
   {
+    label: "nav.section.work",
+    items: [
+      { href: "/work", label: "nav.myWork", icon: CheckSquare, keywords: ["work", "today", "due", "my tasks", "summary"], permission: "work.tasks.view" },
+      { href: "/work/tasks", label: "nav.tasks", icon: ListChecks, keywords: ["tasks", "todo", "kanban", "assignments"], permission: "work.tasks.view" },
+      { href: "/work/projects", label: "nav.projects", icon: FolderKanban, keywords: ["projects", "milestones", "gantt", "timeline"], permission: "work.projects.view" },
+      { href: "/work/calendar", label: "nav.workCalendar", icon: CalendarRange, keywords: ["calendar", "deadlines", "due dates", "schedule"], permission: "work.tasks.view" },
+      { href: "/work/time", label: "nav.timesheet", icon: Hourglass, keywords: ["timesheet", "time tracking", "hours", "timer", "billable"], permission: "work.tasks.view" },
+    ],
+  },
+  {
     label: "nav.section.hr",
     items: [
       { href: "/hr/employee", label: "nav.myProfile", icon: IdCard, keywords: ["employee", "profile", "emergency", "salary", "payslip"] },
@@ -129,6 +144,8 @@ const DETAIL_PARENTS: Record<string, string> = {
   "/sales/opportunity": "/sales/pipeline",
   "/sales/quote": "/sales/quotes",
   "/sales/order": "/sales/orders",
+  "/work/project": "/work/projects",
+  "/work/task": "/work/tasks",
 };
 
 /** Longest-prefix match so /account/security does not also highlight /account. */

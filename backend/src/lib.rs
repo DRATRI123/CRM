@@ -27,5 +27,6 @@ pub mod mail;
 pub mod rate_limit;
 pub mod sales;
 pub mod telemetry;
+pub mod work;
 
 pub use http::{AppState, router};
