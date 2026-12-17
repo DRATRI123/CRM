@@ -161,11 +161,22 @@ Lists (`/leads`, `/customers`, `/tasks`, `/opportunities` and the board) accept 
 
 Permissions: `automation.workflows.view` (admins, managers) and `automation.workflows.manage` (admins).
 
+## Implemented (Phase 8b — approvals)
+
+Approvals are a workflow step (`request_approval`) rather than separate definitions: the step's settings (approvers, mode, expiry, title, details) live in the published workflow version, so they are versioned with it.
+
+| Object | Purpose |
+|---|---|
+| `approval_requests` | One per run and step (`UNIQUE(run_id, step_index)`, so a retried step never asks twice): the record it is about (type, id, label at the time), rendered title and details, `mode` (any — first approval wins; all — everyone must approve; sequence — one after another), `status` (pending → approved/rejected/expired/cancelled), `expires_at`, `decided_at`, `version` for optimistic concurrency. The run waits in `waiting` until the request settles. |
+| `approval_steps` | One row per approver in order (`position`): the approver (owner, their manager via `reports_to`, or named people; only active members, duplicates removed), `decision`, `comment`, `decided_at`. Only the approver whose turn it is can decide; anyone else gets 409, and people who are neither approvers nor allowed to view automation get 404. |
+| trigger `workflow_runs_withdraw_approvals` | When a run is cancelled (directly, by pausing or deleting its workflow), its pending requests become `cancelled` in the same transaction. |
+
+Approval moves the run on to the next step; rejection or expiry ends the run as succeeded with a skipped step log saying who rejected (with the comment) or that it expired. Approvers are emailed when it is their turn. The inbox (`/approvals?box=mine|decided|all`) needs no permission for one's own requests; `all` needs `automation.workflows.view`.
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 8b Approvals | `approval_definitions`, `approval_requests`, `approval_steps` |
 | 9–11 | `dashboards`, `dashboard_widgets`, `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
 
 ## Retention

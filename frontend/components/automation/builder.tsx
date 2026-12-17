@@ -11,6 +11,7 @@ import {
   Mail,
   PencilLine,
   Plus,
+  Stamp,
   StickyNote,
   Trash2,
   TriangleAlert,
@@ -37,6 +38,7 @@ export const STEP_ICON: Record<StepType, LucideIcon> = {
   add_note: StickyNote,
   wait: Hourglass,
   check: Filter,
+  request_approval: Stamp,
 };
 
 export type Column = { key: string; label: string; kind: ColumnKind; field?: CustomField };
@@ -414,6 +416,61 @@ function StepSettings({
           </Select>
         </div>
       );
+    case "request_approval": {
+      const approvers = Array.isArray(c.approvers) ? (c.approvers as string[]) : [];
+      const toggle = (v: string) => set("approvers", approvers.includes(v) ? approvers.filter((x) => x !== v) : [...approvers, v]);
+      const chip = (v: string, label: string) => {
+        const on = approvers.includes(v);
+        const n = approvers.indexOf(v);
+        return (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={on}
+            onClick={() => toggle(v)}
+            className={cn("flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors", on ? "border-accent bg-accent-soft text-accent" : "border-border text-ink-muted hover:text-ink")}
+          >
+            {on && c.mode === "sequence" && <span className="font-mono text-[11px] tabular-nums">{n + 1}</span>}
+            {label}
+          </button>
+        );
+      };
+      return (
+        <div className="flex flex-col gap-3">
+          <div>
+            <div className="mb-1.5 text-[13px] font-medium">{t("auto.approval.approvers")}</div>
+            <div role="group" aria-label={t("auto.approval.approvers")} className="flex flex-wrap gap-1.5">
+              {chip("owner_manager", t("auto.approval.ownerManager"))}
+              {chip("owner", t(entity === "task" ? "auto.who.assignee" : "auto.who.owner"))}
+              {members.map((m) => chip(m.user_id, m.display_name || m.full_name))}
+            </div>
+            {c.mode === "sequence" && <p className="mt-1.5 text-[12px] text-ink-subtle">{t("auto.approval.orderHint")}</p>}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t("auto.approval.mode")} htmlFor={id("mode")}>
+              <Select id={id("mode")} value={s(c.mode) || "any"} onChange={(e) => set("mode", e.target.value)}>
+                <option value="any">{t("auto.approval.any")}</option>
+                <option value="all">{t("auto.approval.all")}</option>
+                <option value="sequence">{t("auto.approval.sequence")}</option>
+              </Select>
+            </Field>
+            <Field label={t("auto.approval.expires")} htmlFor={id("exp")} hint={t("auto.approval.expiresHint")}>
+              <Input
+                id={id("exp")}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={90}
+                value={typeof c.expires_in_days === "number" ? String(c.expires_in_days) : ""}
+                onChange={(e) => set("expires_in_days", e.target.value === "" ? null : Math.max(1, Math.min(90, Math.round(Number(e.target.value)))))}
+              />
+            </Field>
+          </div>
+          <TextSetting id={id("title")} label={t("auto.approval.title")} value={s(c.title)} onChange={(v) => set("title", v)} columns={columns} />
+          <TextSetting id={id("details")} label={t("auto.approval.details")} value={s(c.details)} onChange={(v) => set("details", v)} columns={columns} multiline hint={t("auto.approval.hint")} />
+        </div>
+      );
+    }
     case "check": {
       const cond = (c.conditions ?? { mode: "all", rules: [] }) as WorkflowConditions;
       return <ConditionsEditor value={cond} onChange={(v) => set("conditions", v)} columns={columns} members={members} emptyHint={t("auto.check.empty")} />;
@@ -463,7 +520,7 @@ export function StepCard({
         "rounded-lg border bg-surface-raised shadow-card transition-colors",
         highlight ? "border-danger/50" : "border-border",
         step.type === "check" && "border-l-[3px] border-l-info",
-        step.type === "wait" && "border-l-[3px] border-l-saffron",
+        (step.type === "wait" || step.type === "request_approval") && "border-l-[3px] border-l-saffron",
       )}
     >
       <div className="flex items-center gap-3 p-3">

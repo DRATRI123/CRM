@@ -10,7 +10,7 @@ use crate::{
 
 use super::{health, meta};
 use crate::auth::{account, mfa, routes as auth_routes, session};
-use crate::automation::{self, runs as wf_runs, workflows as wf};
+use crate::automation::{self, approvals, runs as wf_runs, workflows as wf};
 use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
 use crate::crm::{self as crm_mod, activities, customers, leads, segments, sources};
 use crate::custom::{
@@ -99,6 +99,7 @@ impl Modify for BearerAuth {
         custom_entity::fields,
         wf::list, wf::get, wf::create, wf::update, wf::publish, wf::activate, wf::delete, wf::test, wf::runs,
         wf_runs::get, wf_runs::retry, wf_runs::cancel,
+        approvals::list, approvals::count, approvals::get, approvals::decide,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -165,6 +166,7 @@ impl Modify for BearerAuth {
         wf::Workflow, wf::WorkflowList, wf::WorkflowDetail, wf::VersionInfo, wf::Catalog, wf::EntityCatalog,
         wf::CreateWorkflow, wf::UpdateWorkflow, wf::VersionRef, wf::SetActive, wf::TestRun, wf::TestResult,
         wf::Run, wf::RunPage, wf_runs::RunDetail, wf_runs::StepLog,
+        approvals::Approval, approvals::Approver, approvals::ApprovalPage, approvals::Decide, approvals::ApprovalCount,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),

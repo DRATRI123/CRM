@@ -1,9 +1,9 @@
 import type { BadgeTone } from "@/components/ui/badge";
-import type { EntityKey, RunStatus, StepLogStatus, StepType, WorkflowDefinition, WorkflowStep } from "@/lib/api";
+import type { ApprovalStatus, EntityKey, RunStatus, StepLogStatus, StepType, WorkflowDefinition, WorkflowStep } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 
 /** Step types in the order the builder offers them. */
-export const STEP_TYPES: StepType[] = ["create_task", "send_email", "set_fields", "assign_owner", "add_note", "wait", "check"];
+export const STEP_TYPES: StepType[] = ["create_task", "send_email", "request_approval", "set_fields", "assign_owner", "add_note", "wait", "check"];
 
 export const MAX_STEPS = 25;
 
@@ -105,6 +105,8 @@ export function defaultConfig(type: StepType, entity: EntityKey): Record<string,
       return { amount: 1, unit: "days" };
     case "check":
       return { conditions: { mode: "all", rules: [] } };
+    case "request_approval":
+      return { approvers: ["owner_manager"], mode: "any", title: `Approve ${name}`, details: "", expires_in_days: 3 };
   }
 }
 
@@ -156,6 +158,9 @@ export function stepProblem(step: WorkflowStep): MessageKey | null {
       const rules = (c.conditions as { rules?: unknown[] } | undefined)?.rules;
       return Array.isArray(rules) && rules.length > 0 ? null : "auto.problem.rules";
     }
+    case "request_approval":
+      if (!(Array.isArray(c.approvers) && c.approvers.length > 0)) return "auto.problem.approvers";
+      return str(c.title) ? null : "auto.problem.title";
   }
 }
 
@@ -251,3 +256,6 @@ export const RECIPES: Recipe[] = [
     },
   },
 ];
+
+
+export const approvalTone: Record<ApprovalStatus, BadgeTone> = { pending: "saffron", approved: "success", rejected: "danger", expired: "neutral", cancelled: "neutral" };

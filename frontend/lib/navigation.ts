@@ -1,5 +1,6 @@
 import {
   Activity,
+  Stamp,
   Zap,
   Blocks,
   CalendarRange,
@@ -56,7 +57,10 @@ export type NavSection = { label: MessageKey; items: NavItem[] };
 export const navigation: NavSection[] = [
   {
     label: "nav.section.workspace",
-    items: [{ href: "/", label: "nav.overview", icon: LayoutDashboard, keywords: ["home", "dashboard", "overview", "companies"] }],
+    items: [
+      { href: "/", label: "nav.overview", icon: LayoutDashboard, keywords: ["home", "dashboard", "overview", "companies"] },
+      { href: "/approvals", label: "nav.approvals", icon: Stamp, keywords: ["approvals", "approve", "reject", "inbox", "sign off"] },
+    ],
   },
   {
     label: "nav.section.organisation",

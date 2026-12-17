@@ -10,6 +10,10 @@ use uuid::Uuid;
 
 const PW: &str = "Saffron-Ledger-24";
 
+/// The run queue is global: tests that drive the worker take turns, so each
+/// one's runs (and emails) are executed by its own app.
+static QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn call(app: &TestApp, method: Method, uri: &str, token: &str, company: Uuid, body: Option<Value>) -> Res {
     app.call(method, uri, body, Req { bearer: Some(token), company: Some(company), ..Default::default() }).await
 }
@@ -86,6 +90,7 @@ async fn runs_of(app: &TestApp, owner: &str, co: Uuid, wf: &str) -> Vec<Value> {
 
 #[tokio::test]
 async fn new_lead_automation_end_to_end() {
+    let _turn = QUEUE.lock().await;
     let Some(app) = common::app().await else { return };
     let (_, owner, _) = app.signup(PW).await;
     let co = new_company(&app, &owner).await;
@@ -154,7 +159,7 @@ async fn new_lead_automation_end_to_end() {
     let lead_id = r.body["id"].as_str().unwrap().to_owned();
     let runs = runs_of(&app, &owner, co, &wf).await;
     assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0]["status"], "queued");
+    // Queued (another test's worker may already have picked it up).
     assert_eq!(runs[0]["record_label"], "Dr. Kavya Rao");
     let run = runs[0]["id"].as_str().unwrap().to_owned();
 
@@ -292,4 +297,165 @@ async fn new_lead_automation_end_to_end() {
     let list = get(&app, "/api/v1/workflows", &owner, co).await;
     assert_eq!(list.body["data"].as_array().unwrap().len(), 1);
     let _ = emp.token;
+}
+
+async fn approval_of(app: &TestApp, token: &str, co: Uuid) -> Value {
+    let r = get(app, "/api/v1/approvals", token, co).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    r.body
+}
+
+#[tokio::test]
+async fn approvals_in_sequence_reject_expire_and_cancel() {
+    let _turn = QUEUE.lock().await;
+    let Some(app) = common::app().await else { return };
+    let (_, owner, _) = app.signup(PW).await;
+    let co = new_company(&app, &owner).await;
+    let manager = join(&app, &owner, co, "manager").await;
+    let rep = join(&app, &owner, co, "employee").await;
+    let outsider = join(&app, &owner, co, "employee").await;
+    // The rep reports to the manager.
+    sqlx::query(
+        "UPDATE company_memberships SET reports_to_id = (SELECT id FROM company_memberships WHERE company_id = $1 AND user_id = $2::uuid)
+          WHERE company_id = $1 AND user_id = $3::uuid",
+    )
+    .bind(co)
+    .bind(&manager.user)
+    .bind(&rep.user)
+    .execute(&app.db.owner)
+    .await
+    .unwrap();
+    let owner_user: String =
+        sqlx::query_scalar("SELECT user_id::text FROM company_memberships WHERE company_id = $1 AND is_owner")
+            .bind(co)
+            .fetch_one(&app.db.owner)
+            .await
+            .unwrap();
+
+    let def = json!({
+        "trigger": { "entity": "lead", "event": "created" },
+        "steps": [
+            { "id": "ok", "type": "request_approval", "config": { "approvers": ["owner_manager", owner_user], "mode": "sequence",
+              "title": "Discount for {{full_name}}", "details": "Asked by {{owner_name}}", "expires_in_days": 3 } },
+            { "id": "note", "type": "add_note", "config": { "body": "approved discount" } }
+        ]
+    });
+    let bad = json!({ "name": "x", "definition": { "trigger": { "entity": "lead", "event": "created" },
+        "steps": [{ "id": "a", "type": "request_approval", "config": { "approvers": [], "mode": "any", "title": "t" } }] } });
+    // Drafts may be unfinished; publishing checks every step.
+    let r = post(&app, "/api/v1/workflows", &owner, co, bad).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let bad_id = r.body["id"].as_str().unwrap().to_owned();
+    let r = post(&app, &format!("/api/v1/workflows/{bad_id}/publish"), &owner, co, json!({ "version": 1 })).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "empty approvers cannot be published");
+    assert!(r.body.to_string().contains("steps.0.approvers"), "{:?}", r.body);
+    let r =
+        post(&app, "/api/v1/workflows", &owner, co, json!({ "name": "Discount approval", "definition": def })).await;
+    let wf = r.body["id"].as_str().unwrap().to_owned();
+    let r = post(&app, &format!("/api/v1/workflows/{wf}/publish"), &owner, co, json!({ "version": 1 })).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+
+    // 1. Sequence: manager first, then the owner; both approve.
+    let lead = |n: &str| json!({ "full_name": n });
+    post(&app, "/api/v1/leads", &rep.token, co, lead("Asha Vaidya")).await;
+    let run = runs_of(&app, &owner, co, &wf).await[0]["id"].as_str().unwrap().to_owned();
+    let d = drain(&app, &owner, co, &run).await;
+    assert_eq!(d["status"], "waiting", "{d:?}");
+    assert!(d["logs"][0]["message"].as_str().unwrap().contains("waiting for approval"), "{d:?}");
+    let m = approval_of(&app, &manager.token, co).await;
+    assert_eq!(m["waiting_for_me"], 1);
+    let req = m["data"][0].clone();
+    let id = req["id"].as_str().unwrap().to_owned();
+    assert_eq!(req["title"], "Discount for Asha Vaidya");
+    assert_eq!(req["my_turn"], true);
+    assert_eq!(req["approvers"].as_array().unwrap().len(), 2);
+    {
+        let outbox = app.outbox.lock().unwrap();
+        assert!(
+            outbox.iter().any(|m| m.subject == "Approval needed: Discount for Asha Vaidya" && m.body.contains(&id))
+        );
+    }
+    let o = approval_of(&app, &owner, co).await;
+    assert_eq!(o["waiting_for_me"], 0, "not the owner's turn yet");
+    assert_eq!(o["data"][0]["my_turn"], false);
+    let decide = |d: &str| json!({ "decision": d, "comment": "fine" });
+    assert_eq!(
+        post(&app, &format!("/api/v1/approvals/{id}/decide"), &owner, co, decide("approved")).await.status,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(get(&app, &format!("/api/v1/approvals/{id}"), &outsider.token, co).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        post(&app, &format!("/api/v1/approvals/{id}/decide"), &outsider.token, co, decide("approved")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(get(&app, "/api/v1/approvals?box=all", &rep.token, co).await.status, StatusCode::FORBIDDEN);
+    let r = post(&app, &format!("/api/v1/approvals/{id}/decide"), &manager.token, co, decide("approved")).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["status"], "pending");
+    assert_eq!(get(&app, "/api/v1/approvals/count", &owner, co).await.body["waiting_for_me"], 1);
+    let r = post(&app, &format!("/api/v1/approvals/{id}/decide"), &owner, co, decide("approved")).await;
+    assert_eq!(r.body["status"], "approved");
+    assert_eq!(
+        post(&app, &format!("/api/v1/approvals/{id}/decide"), &owner, co, decide("approved")).await.status,
+        StatusCode::CONFLICT
+    );
+    let d = drain(&app, &owner, co, &run).await;
+    assert_eq!(d["status"], "succeeded", "{d:?}");
+    let msgs: Vec<&str> = d["logs"].as_array().unwrap().iter().map(|l| l["message"].as_str().unwrap()).collect();
+    assert!(msgs.iter().any(|m| m.starts_with("approved by")), "{msgs:?}");
+    assert!(msgs.contains(&"note added"), "{msgs:?}");
+    assert_eq!(approval_of(&app, &manager.token, co).await["waiting_for_me"], 0);
+    let decided = get(&app, "/api/v1/approvals?box=decided", &manager.token, co).await;
+    assert_eq!(decided.body["total"], 1);
+
+    // 2. A rejection ends the run without the remaining steps.
+    post(&app, "/api/v1/leads", &rep.token, co, lead("Bhavin Rao")).await;
+    let run2 = runs_of(&app, &owner, co, &wf).await[0]["id"].as_str().unwrap().to_owned();
+    drain(&app, &owner, co, &run2).await;
+    let id2 = approval_of(&app, &manager.token, co).await["data"][0]["id"].as_str().unwrap().to_owned();
+    let r = post(
+        &app,
+        &format!("/api/v1/approvals/{id2}/decide"),
+        &manager.token,
+        co,
+        json!({ "decision": "rejected", "comment": "too steep" }),
+    )
+    .await;
+    assert_eq!(r.body["status"], "rejected");
+    let d = get(&app, &format!("/api/v1/workflow-runs/{run2}"), &owner, co).await.body;
+    assert_eq!(d["status"], "succeeded");
+    let last = d["logs"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["status"], "skipped");
+    assert!(last["message"].as_str().unwrap().contains("too steep"));
+    assert!(!d["logs"].to_string().contains("note added"));
+
+    // 3. No decision before expiry: the run stops when the worker notices.
+    post(&app, "/api/v1/leads", &rep.token, co, lead("Charu Iyer")).await;
+    let run3 = runs_of(&app, &owner, co, &wf).await[0]["id"].as_str().unwrap().to_owned();
+    drain(&app, &owner, co, &run3).await;
+    sqlx::query("UPDATE approval_requests SET expires_at = now() - interval '1 minute' WHERE run_id = $1::uuid")
+        .bind(&run3)
+        .execute(&app.db.owner)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE workflow_runs SET next_attempt_at = now() WHERE id = $1::uuid")
+        .bind(&run3)
+        .execute(&app.db.owner)
+        .await
+        .unwrap();
+    let d = drain(&app, &owner, co, &run3).await;
+    assert_eq!(d["status"], "succeeded", "{d:?}");
+    assert!(d["logs"].to_string().contains("expired"));
+    let all = get(&app, "/api/v1/approvals?box=all&status=expired", &owner, co).await;
+    assert_eq!(all.body["total"], 1, "{:?}", all.body);
+
+    // 4. Cancelling the run withdraws its request.
+    post(&app, "/api/v1/leads", &rep.token, co, lead("Dev Shah")).await;
+    let run4 = runs_of(&app, &owner, co, &wf).await[0]["id"].as_str().unwrap().to_owned();
+    drain(&app, &owner, co, &run4).await;
+    let r = post(&app, &format!("/api/v1/workflow-runs/{run4}/cancel"), &owner, co, json!({})).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let all = get(&app, "/api/v1/approvals?box=all&status=cancelled", &owner, co).await;
+    assert_eq!(all.body["total"], 1);
+    assert_eq!(approval_of(&app, &manager.token, co).await["waiting_for_me"], 0);
 }

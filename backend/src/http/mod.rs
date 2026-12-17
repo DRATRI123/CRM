@@ -210,7 +210,11 @@ pub fn router(state: AppState) -> Router {
         .route("/workflows/{id}/runs", get(automation::workflows::runs))
         .route("/workflow-runs/{id}", get(automation::runs::get))
         .route("/workflow-runs/{id}/retry", post(automation::runs::retry))
-        .route("/workflow-runs/{id}/cancel", post(automation::runs::cancel));
+        .route("/workflow-runs/{id}/cancel", post(automation::runs::cancel))
+        .route("/approvals", get(automation::approvals::list))
+        .route("/approvals/count", get(automation::approvals::count))
+        .route("/approvals/{id}", get(automation::approvals::get))
+        .route("/approvals/{id}/decide", post(automation::approvals::decide));
 
     Router::new()
         .route("/health/live", get(health::live))

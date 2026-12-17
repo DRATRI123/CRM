@@ -30,7 +30,7 @@ describe("automation helpers", () => {
     for (const type of STEP_TYPES) {
       const s = step("x", type, defaultConfig(type, "lead"));
       const p = stepProblem(s);
-      if (type === "create_task" || type === "wait") expect(p).toBeNull();
+      if (type === "create_task" || type === "wait" || type === "request_approval") expect(p).toBeNull();
       else expect(p).not.toBeNull();
     }
     expect(defaultConfig("create_task", "opportunity").title).toContain("{{title}}");
@@ -42,6 +42,7 @@ describe("automation helpers", () => {
     expect(stepProblem(step("e", "send_email", { to: "owner", subject: "", body: "Body" }))).toBe("auto.problem.message");
     expect(stepProblem(step("s", "set_fields", { values: { status: "contacted" } }))).toBeNull();
     expect(stepProblem(step("a", "assign_owner", { users: [] }))).toBe("auto.problem.users");
+    expect(stepProblem(step("r", "request_approval", { approvers: [], title: "Discount" }))).toBe("auto.problem.approvers");
     expect(stepProblem(step("c", "check", { conditions: { mode: "all", rules: [{ field: "status", op: "eq", value: "new" }] } }))).toBeNull();
   });
 

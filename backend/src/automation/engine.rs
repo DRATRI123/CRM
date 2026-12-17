@@ -84,6 +84,8 @@ struct RunRow {
 enum Outcome {
     Done(String, Value),
     Wait(DateTime<Utc>, String),
+    /// Park until people decide (or `until`, when the request expires); mail goes out after commit.
+    Park(DateTime<Utc>, String, Value, Vec<OutgoingMail>),
     /// End the run successfully without the remaining steps.
     Stop(String),
 }
@@ -175,6 +177,53 @@ pub async fn execute(state: &AppState, run: Uuid, company: Uuid, run_as: Option<
             .await?;
             return ctx.commit().await;
         }
+        // A parked approval that came due without a decision has expired.
+        if r.next_step > 0 {
+            let pending: Option<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as(
+                "SELECT id, expires_at FROM approval_requests WHERE run_id = $1 AND step_index = $2 AND status = 'pending'",
+            )
+            .bind(run)
+            .bind(r.next_step - 1)
+            .fetch_optional(ctx.tx.conn())
+            .await?;
+            if let Some((req, expires)) = pending {
+                if expires.is_some_and(|e| e <= Utc::now()) {
+                    sqlx::query("UPDATE approval_requests SET status = 'expired', decided_at = now() WHERE id = $1")
+                        .bind(req)
+                        .execute(ctx.tx.conn())
+                        .await?;
+                    log(
+                        &mut ctx,
+                        run,
+                        r.next_step - 1,
+                        "request_approval",
+                        1,
+                        "skipped",
+                        "no decision before the approval expired; stopped here",
+                        &json!({ "request_id": req }),
+                        Instant::now(),
+                    )
+                    .await?;
+                    sqlx::query(
+                        "UPDATE workflow_runs SET status = 'succeeded', finished_at = now(), locked_until = NULL WHERE id = $1",
+                    )
+                    .bind(run)
+                    .execute(ctx.tx.conn())
+                    .await?;
+                } else {
+                    // Still waiting for people; park again.
+                    sqlx::query(
+                        "UPDATE workflow_runs SET status = 'waiting', locked_until = NULL,
+                                next_attempt_at = coalesce($2, now() + interval '100 years') WHERE id = $1",
+                    )
+                    .bind(run)
+                    .bind(expires)
+                    .execute(ctx.tx.conn())
+                    .await?;
+                }
+                return ctx.commit().await;
+            }
+        }
         let def: Definition = serde_json::from_value(r.definition.clone())
             .map_err(|e| AppError::Internal(anyhow::anyhow!("stored workflow definition is invalid: {e}")))?;
         let index = r.next_step;
@@ -216,6 +265,24 @@ pub async fn execute(state: &AppState, run: Uuid, company: Uuid, run_as: Option<
                 .execute(ctx.tx.conn())
                 .await?;
                 return ctx.commit().await;
+            }
+            Ok(Outcome::Park(until, msg, out, mails)) => {
+                log(&mut ctx, run, index, &step.kind, attempt, "waiting", &msg, &out, started).await?;
+                sqlx::query(
+                    "UPDATE workflow_runs SET next_step = next_step + 1, attempts = 0, status = 'waiting',
+                            next_attempt_at = $2, locked_until = NULL WHERE id = $1",
+                )
+                .bind(run)
+                .bind(until)
+                .execute(ctx.tx.conn())
+                .await?;
+                ctx.commit().await?;
+                for m in mails {
+                    if let Err(e) = state.mailer.send(m).await {
+                        tracing::warn!(error = %e, "approval email");
+                    }
+                }
+                return Ok(());
             }
             Ok(Outcome::Stop(msg)) => {
                 log(&mut ctx, run, index, &step.kind, attempt, "skipped", &msg, &json!({}), started).await?;
@@ -338,6 +405,17 @@ async fn run_step(ctx: &mut CompanyCtx, state: &AppState, run: Uuid, r: &RunRow,
             Ok(Outcome::Wait(Utc::now() + d, format!("waiting {amount} {unit}")))
         }
         "create_task" => create_task(ctx, run, r, &now, c).await,
+        "request_approval" => {
+            let at = super::approvals::Opening {
+                run,
+                step_index: r.next_step,
+                workflow_id: r.workflow_id,
+                record_type: &r.record_type,
+                record_id: r.record_id,
+            };
+            let (until, msg, out, mails) = super::approvals::open(ctx, state, &at, &now, c).await?;
+            Ok(Outcome::Park(until, msg, out, mails))
+        }
         "set_fields" => set_fields(ctx, run, r, &now, c).await,
         "assign_owner" => assign_owner(ctx, run, r, c).await,
         "add_note" => {

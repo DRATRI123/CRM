@@ -1093,7 +1093,7 @@ export type ViewList = { data: SavedView[]; can_share: boolean };
 // ---------------------------------------------------------------------------
 // Workflow automation (Phase 8a)
 // ---------------------------------------------------------------------------
-export type StepType = "create_task" | "set_fields" | "assign_owner" | "add_note" | "send_email" | "wait" | "check";
+export type StepType = "create_task" | "set_fields" | "assign_owner" | "add_note" | "send_email" | "wait" | "check" | "request_approval";
 export type WorkflowTrigger = { entity: EntityKey; event: string; field?: string };
 export type WorkflowConditions = { mode: "all" | "any"; rules: Condition[] };
 export type WorkflowStep = { id: string; type: StepType; config: Record<string, unknown> };
@@ -1160,3 +1160,30 @@ export type StepLog = {
 };
 export type WorkflowRunDetail = WorkflowRun & { steps: WorkflowStep[]; logs: StepLog[]; payload: Record<string, unknown>; can_manage: boolean };
 export type TestRunResult = { run_id: string; conditions_met: boolean };
+
+// ---------------------------------------------------------------------------
+// Approvals (Phase 8b)
+// ---------------------------------------------------------------------------
+export type ApprovalMode = "any" | "all" | "sequence";
+export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired" | "cancelled";
+export type Approver = { position: number; user_id: string; name: string; decision: "approved" | "rejected" | null; comment: string | null; decided_at: string | null };
+export type Approval = {
+  id: string;
+  title: string;
+  details: string | null;
+  workflow_id: string;
+  workflow_name: string;
+  run_id: string;
+  record_type: EntityKey;
+  record_id: string;
+  record_label: string | null;
+  mode: ApprovalMode;
+  status: ApprovalStatus;
+  expires_at: string | null;
+  decided_at: string | null;
+  created_at: string;
+  version: number;
+  approvers: Approver[];
+  my_turn: boolean;
+};
+export type ApprovalPage = { data: Approval[]; total: number; page: number; per_page: number; waiting_for_me: number; can_view_all: boolean };

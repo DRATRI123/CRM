@@ -8,6 +8,7 @@
 //! waits and a log line per step. Changes made by a workflow do not trigger
 //! other workflows, so automations cannot loop.
 
+pub mod approvals;
 pub mod engine;
 pub mod runs;
 pub mod workflows;
@@ -37,8 +38,8 @@ pub fn events_of(entity: &str) -> &'static [&'static str] {
     }
 }
 
-pub const STEP_TYPES: [&str; 7] =
-    ["create_task", "set_fields", "assign_owner", "add_note", "send_email", "wait", "check"];
+pub const STEP_TYPES: [&str; 8] =
+    ["create_task", "set_fields", "assign_owner", "add_note", "send_email", "wait", "check", "request_approval"];
 pub const MAX_STEPS: usize = 25;
 pub const MAX_RULES: usize = 20;
 
@@ -148,8 +149,8 @@ fn str_of<'a>(cfg: &'a Value, key: &str) -> Option<&'a str> {
     cfg.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
 }
 
-/// Check a definition's shape and every step's settings. `publish` also
-/// requires at least one step.
+/// Check a definition's shape; `publish` also requires at least one step and
+/// checks every step's settings.
 pub fn validate(def: &Definition, publish: bool) -> AppResult<()> {
     let t = &def.trigger;
     if !ENTITIES.contains(&t.entity.as_str()) {
@@ -187,7 +188,14 @@ pub fn validate(def: &Definition, publish: bool) -> AppResult<()> {
         if s.id.is_empty() || s.id.len() > 40 || !ids.insert(s.id.clone()) {
             return Err(bad(&at, "needs a unique id"));
         }
-        check_step(&at, &t.entity, s)?;
+        // Drafts may hold steps still being set up; publishing checks them fully.
+        if publish {
+            check_step(&at, &t.entity, s)?;
+        } else if !STEP_TYPES.contains(&s.kind.as_str()) {
+            return Err(bad(&at, "has an unknown step type"));
+        } else if !s.config.is_object() && !s.config.is_null() {
+            return Err(bad(&at, "settings must be an object"));
+        }
     }
     Ok(())
 }
@@ -307,6 +315,28 @@ fn check_step(at: &str, entity: &str, s: &Step) -> AppResult<()> {
             };
             if !(1..=max).contains(&amount) {
                 return Err(bad(&format!("{at}.amount"), "is out of range"));
+            }
+        }
+        "request_approval" => {
+            let approvers: Vec<&Value> =
+                c.get("approvers").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
+            let ok = !approvers.is_empty()
+                && approvers.len() <= 20
+                && approvers.iter().all(|v| {
+                    v.as_str().is_some_and(|s| s == "owner" || s == "owner_manager" || Uuid::parse_str(s).is_ok())
+                });
+            if !ok {
+                return Err(bad(&format!("{at}.approvers"), "choose 1–20 approvers"));
+            }
+            if !["any", "all", "sequence"].contains(&str_of(c, "mode").unwrap_or("")) {
+                return Err(bad(&format!("{at}.mode"), "must be any, all or sequence"));
+            }
+            check_text(at, c, "title", 200, true)?;
+            check_text(at, c, "details", 4000, false)?;
+            if let Some(d) = c.get("expires_in_days").filter(|v| !v.is_null())
+                && !d.as_i64().is_some_and(|d| (1..=90).contains(&d))
+            {
+                return Err(bad(&format!("{at}.expires_in_days"), "must be 1–90"));
             }
         }
         "check" => {
@@ -486,6 +516,10 @@ mod tests {
     #[test]
     fn validation() {
         assert!(validate(&def(json!([])), false).is_ok());
+        let unfinished = def(json!([{ "id": "a", "type": "add_note", "config": {} }]));
+        assert!(validate(&unfinished, false).is_ok(), "drafts may be unfinished");
+        assert!(validate(&unfinished, true).is_err());
+        assert!(validate(&def(json!([{ "id": "a", "type": "explode", "config": {} }])), false).is_err());
         assert!(validate(&def(json!([])), true).is_err(), "publishing needs a step");
         let ok = json!([
             { "id": "a", "type": "create_task", "config": { "title": "Call {{full_name}}", "assignee": "owner", "due_in_days": 1 } },
