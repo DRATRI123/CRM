@@ -11,6 +11,7 @@ use crate::{
 use super::{health, meta};
 use crate::auth::{account, mfa, routes as auth_routes, session};
 use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
+use crate::crm::{self as crm_mod, activities, customers, leads, segments, sources};
 use crate::hr::{attendance, compensation, holidays, leave, profiles as hr_profiles, shifts};
 use utoipa::{
     Modify,
@@ -57,6 +58,14 @@ impl Modify for BearerAuth {
         leave::list_requests, leave::create_request, leave::decide, leave::cancel,
         invitations::list, invitations::create, invitations::revoke, invitations::preview, invitations::accept,
         audit_log::list,
+        sources::list, sources::create, sources::update, sources::delete,
+        leads::list, leads::get, leads::create, leads::update, leads::assign, leads::delete, leads::convert,
+        customers::list, customers::get, customers::create, customers::update, customers::assign, customers::delete,
+        customers::add_contact, customers::update_contact, customers::delete_contact,
+        customers::add_address, customers::update_address, customers::delete_address,
+        segments::list, segments::create, segments::update, segments::delete,
+        crm_mod::summary, crm_mod::tags, crm_mod::duplicates,
+        activities::timeline, activities::create, activities::update, activities::delete,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -80,6 +89,14 @@ impl Modify for BearerAuth {
         leave::LeaveRequest, leave::CreateLeaveRequest, leave::Decision, leave::CancelRequest,
         invitations::Invitation, invitations::CreateInvitation, invitations::InvitationPreview,
         invitations::AcceptInvitation, invitations::Accepted, audit_log::AuditEntry,
+        sources::LeadSource, sources::SourceInput, leads::Lead, leads::LeadPage, leads::CreateLead,
+        leads::UpdateLead, leads::AssignLead, leads::ConvertLead, leads::Converted,
+        customers::Customer, customers::CustomerPage, customers::CustomerDetail, customers::Contact,
+        customers::CustomerAddress, customers::LeadRef, customers::CreateCustomer, customers::UpdateCustomer,
+        customers::AssignCustomer, customers::ContactInput, customers::AddressInput,
+        segments::Segment, segments::SegmentInput, segments::Criteria,
+        crm_mod::Duplicate, crm_mod::CrmSummary, crm_mod::StatusCount,
+        activities::Activity, activities::LogActivity, activities::EditActivity,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),
@@ -89,6 +106,7 @@ impl Modify for BearerAuth {
         (name = "companies", description = "Creating companies, the active company and the owner overview"),
         (name = "organisation", description = "Branches, departments, members, roles, invitations, audit log"),
         (name = "hr", description = "Employee profiles, compensation, shifts, holidays, attendance and leave"),
+        (name = "crm", description = "Leads, customers, contacts, addresses, the activity timeline and segments"),
     )
 )]
 pub struct ApiDoc;

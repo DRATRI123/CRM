@@ -86,11 +86,25 @@ All auth tables are **per-user** (no `company_id`) and protected by an `own_rows
 | `app_local_now(tz)` | Current timestamp in the company time zone (falls back to UTC). |
 | `app_seed_hr_defaults()` | Seeds the default shift and Casual/Sick/Unpaid leave types in the company's language at provisioning. |
 
+## Implemented (Phase 5 — CRM)
+
+| Object | Purpose |
+|---|---|
+| `lead_sources` | Where leads come from; unique by lower-case name; deactivate to retire, delete only when unused. Seeded in the company's language. |
+| `leads` | Person + optional company, email/phone (generated `phone_key` = last 10 digits), source, estimated value + currency, tags (≤20), address (jsonb), status `new/contacted/qualified/unqualified/lost/converted`, lost reason, score 0–100, owner with branch/department following the owner's membership, `converted_customer_id` (required iff converted), soft delete. |
+| `customers` | Individual or business: names, email/phone, website, tax id, industry, tags, source, owner placement, status `active/inactive`, originating `lead_id`, `last_activity_at`, soft delete. |
+| `customer_contacts` | People at a customer; at most one primary (partial unique index), max 100. |
+| `customer_addresses` | Labelled billing/shipping/office/home/other; at most one default, max 20. |
+| `crm_activities` | Timeline for exactly one lead or customer: `note/call/meeting/email` written by people, `system` entries with an `event` + jsonb `data`, permanent. |
+| `crm_segments` | Saved customer filters (`criteria` jsonb: kind, status, tags any/all, source, owner, city, created after, inactive days) with a colour. |
+| `app_touch_crm_row()` | Version trigger that ignores score / last-activity / generated-column changes so background updates never cause edit conflicts. |
+| `app_phone_key(text)` | Digits-only last-10 key used for duplicate detection. |
+| `app_seed_crm_defaults(company, names)` | Seeds default lead sources at provisioning. |
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 5 CRM | `customers`, `contacts`, `addresses`, `leads`, `lead_sources`, `activities` (polymorphic timeline), `notes`, `tags` |
 | 6 Sales & tasks | `pipelines`, `pipeline_stages`, `opportunities`, `quotations` + lines, `sales_orders` + lines, `sales_targets`, `commissions`, `projects`, `milestones`, `tasks` (+ dependencies, checklists, recurrence), `time_entries`, `comments`, `attachments` |
 | 7 Customisation | `custom_field_definitions`, `custom_modules`, `custom_records`, `form_definitions`, `saved_views` |
 | 8 Automation | `workflows`, `workflow_versions`, `workflow_executions`, `workflow_step_logs`, `approval_definitions`, `approval_requests`, `approval_steps` |

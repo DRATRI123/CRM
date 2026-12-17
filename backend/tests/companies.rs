@@ -375,6 +375,13 @@ async fn nobody_assigns_more_than_they_hold() {
         "company.profile.view",
         "company.branches.view",
         "company.departments.view",
+        // Everything the Employee role holds, so it may be handed out.
+        "crm.leads.view",
+        "crm.leads.create",
+        "crm.leads.edit",
+        "crm.customers.view",
+        "crm.customers.create",
+        "crm.customers.edit",
     ] {
         sqlx::query(
             "INSERT INTO role_permissions (company_id, role_id, permission_key, scope) VALUES ($1, $2, $3, 'company')",

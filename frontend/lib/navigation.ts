@@ -1,5 +1,9 @@
 import {
   Activity,
+  Contact,
+  Gauge,
+  Magnet,
+  SlidersHorizontal,
   CalendarCheck2,
   CalendarDays,
   Clock3,
@@ -55,6 +59,15 @@ export const navigation: NavSection[] = [
     ],
   },
   {
+    label: "nav.section.crm",
+    items: [
+      { href: "/crm", label: "nav.crmOverview", icon: Gauge, keywords: ["crm", "pipeline", "sales", "summary"] },
+      { href: "/crm/leads", label: "nav.leads", icon: Magnet, keywords: ["leads", "prospects", "enquiries", "inquiry", "follow up"], permission: "crm.leads.view" },
+      { href: "/crm/customers", label: "nav.customers", icon: Contact, keywords: ["customers", "clients", "patients", "accounts", "contacts"], permission: "crm.customers.view" },
+      { href: "/crm/settings", label: "nav.crmSettings", icon: SlidersHorizontal, keywords: ["lead sources", "segments", "tags"], permission: "crm.customers.view" },
+    ],
+  },
+  {
     label: "nav.section.hr",
     items: [
       { href: "/hr/employee", label: "nav.myProfile", icon: IdCard, keywords: ["employee", "profile", "emergency", "salary", "payslip"] },
@@ -92,8 +105,13 @@ export function visibleNavigation(can: (permission: string) => boolean): NavSect
     .filter((s) => s.items.length > 0);
 }
 
+/** Detail pages that belong to a list in the navigation. */
+const DETAIL_PARENTS: Record<string, string> = { "/crm/lead": "/crm/leads", "/crm/customer": "/crm/customers" };
+
 /** Longest-prefix match so /account/security does not also highlight /account. */
 export function activeHref(pathname: string): string | undefined {
+  const parent = DETAIL_PARENTS[pathname.replace(/\/$/, "")];
+  if (parent) return parent;
   const all = navigation.flatMap((s) => s.items.map((i) => i.href));
   return all
     .filter((h) => (h === "/" ? pathname === "/" : pathname === h || pathname.startsWith(`${h}/`)))

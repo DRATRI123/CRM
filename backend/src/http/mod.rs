@@ -21,7 +21,7 @@ use tower_http::{
     timeout::TimeoutLayer,
 };
 
-use crate::{auth, company, config::Config, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter};
+use crate::{auth, company, config::Config, crm, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -97,7 +97,34 @@ pub fn router(state: AppState) -> Router {
         .route("/invitations/preview", get(company::invitations::preview))
         .route("/invitations/accept", post(company::invitations::accept))
         .route("/invitations/{id}", delete(company::invitations::revoke))
-        .route("/audit-logs", get(company::audit_log::list));
+        .route("/audit-logs", get(company::audit_log::list))
+        .route("/lead-sources", get(crm::sources::list).post(crm::sources::create))
+        .route("/lead-sources/{id}", patch(crm::sources::update).delete(crm::sources::delete))
+        .route("/leads", get(crm::leads::list).post(crm::leads::create))
+        .route("/leads/{id}", get(crm::leads::get).patch(crm::leads::update).delete(crm::leads::delete))
+        .route("/leads/{id}/assign", post(crm::leads::assign))
+        .route("/leads/{id}/convert", post(crm::leads::convert))
+        .route("/customers", get(crm::customers::list).post(crm::customers::create))
+        .route("/customers/{id}", get(crm::customers::get).patch(crm::customers::update).delete(crm::customers::delete))
+        .route("/customers/{id}/assign", post(crm::customers::assign))
+        .route("/customers/{id}/contacts", post(crm::customers::add_contact))
+        .route(
+            "/customers/{id}/contacts/{contact_id}",
+            patch(crm::customers::update_contact).delete(crm::customers::delete_contact),
+        )
+        .route("/customers/{id}/addresses", post(crm::customers::add_address))
+        .route(
+            "/customers/{id}/addresses/{address_id}",
+            patch(crm::customers::update_address).delete(crm::customers::delete_address),
+        )
+        .route("/segments", get(crm::segments::list).post(crm::segments::create))
+        .route("/segments/{id}", patch(crm::segments::update).delete(crm::segments::delete))
+        .route("/crm/summary", get(crm::summary))
+        .route("/crm/tags", get(crm::tags))
+        .route("/crm/duplicates", get(crm::duplicates))
+        .route("/crm/timeline", get(crm::activities::timeline))
+        .route("/crm/activities", post(crm::activities::create))
+        .route("/crm/activities/{id}", patch(crm::activities::update).delete(crm::activities::delete));
 
     Router::new()
         .route("/health/live", get(health::live))

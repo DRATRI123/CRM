@@ -82,6 +82,14 @@ fn hr_default_names(locale: &str) -> [&'static str; 4] {
     }
 }
 
+fn crm_default_sources(locale: &str) -> [&'static str; 6] {
+    match locale {
+        "gu" => ["વેબસાઇટ", "ભલામણ", "રૂબરૂ મુલાકાત", "ફોન કોલ", "સોશિયલ મીડિયા", "ઝુંબેશ"],
+        "hi" => ["वेबसाइट", "रेफ़रल", "सीधे आगमन", "फ़ोन कॉल", "सोशल मीडिया", "अभियान"],
+        _ => ["Website", "Referral", "Walk-in", "Phone call", "Social media", "Campaign"],
+    }
+}
+
 fn is_unique_violation(e: &sqlx::Error) -> bool {
     e.as_database_error().is_some_and(|d| d.code().as_deref() == Some("23505"))
 }
@@ -185,6 +193,11 @@ pub async fn create(
             .bind(casual)
             .bind(sick)
             .bind(unpaid)
+            .execute(tx.conn())
+            .await?;
+        sqlx::query("SELECT app_seed_crm_defaults($1, $2)")
+            .bind(company_id)
+            .bind(crm_default_sources(&locale).to_vec())
             .execute(tx.conn())
             .await?;
         audit::record(

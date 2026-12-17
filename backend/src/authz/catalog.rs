@@ -115,6 +115,18 @@ permissions! {
     HR_LEAVE_CONFIGURE         = ("hr",      "leave",       configure, "Configure leave types and allowances", true),
     HR_HOLIDAYS_MANAGE         = ("hr",      "holidays",    manage,    "Manage the holiday calendar", false),
     HR_SHIFTS_MANAGE           = ("hr",      "shifts",      manage,    "Manage work shifts", false),
+    CRM_LEADS_VIEW             = ("crm",     "leads",       view,      "View leads and their timeline", false),
+    CRM_LEADS_CREATE           = ("crm",     "leads",       create,    "Create leads", false),
+    CRM_LEADS_EDIT             = ("crm",     "leads",       edit,      "Edit leads, change status and convert them", false),
+    CRM_LEADS_DELETE           = ("crm",     "leads",       delete,    "Delete leads", true),
+    CRM_LEADS_ASSIGN           = ("crm",     "leads",       assign,    "Assign leads to people", false),
+    CRM_CUSTOMERS_VIEW         = ("crm",     "customers",   view,      "View customers, contacts and their timeline", false),
+    CRM_CUSTOMERS_CREATE       = ("crm",     "customers",   create,    "Create customers", false),
+    CRM_CUSTOMERS_EDIT         = ("crm",     "customers",   edit,      "Edit customers, contacts and addresses", false),
+    CRM_CUSTOMERS_DELETE       = ("crm",     "customers",   delete,    "Delete customers", true),
+    CRM_CUSTOMERS_ASSIGN       = ("crm",     "customers",   assign,    "Change the owner of customers", false),
+    CRM_SOURCES_MANAGE         = ("crm",     "sources",     manage,    "Manage lead sources", false),
+    CRM_SEGMENTS_MANAGE        = ("crm",     "segments",    manage,    "Create and edit shared customer segments", false),
 }
 
 /// Look up a permission by its key.

@@ -30,6 +30,9 @@ describe("activeHref", () => {
     expect(activeHref("/account")).toBe("/account");
     expect(activeHref("/")).toBe("/");
     expect(activeHref("/design")).toBe("/design");
+    expect(activeHref("/crm/lead")).toBe("/crm/leads");
+    expect(activeHref("/crm/customer/")).toBe("/crm/customers");
+    expect(activeHref("/crm")).toBe("/crm");
   });
 });
 

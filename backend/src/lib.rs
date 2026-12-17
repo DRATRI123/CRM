@@ -16,6 +16,7 @@ pub mod auth;
 pub mod authz;
 pub mod company;
 pub mod config;
+pub mod crm;
 pub mod crypto;
 pub mod db;
 pub mod error;
