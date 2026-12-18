@@ -1,4 +1,6 @@
 import {
+  Bell,
+  FolderOpen,
   Activity,
   PieChart,
   Sparkles,
@@ -64,6 +66,8 @@ export const navigation: NavSection[] = [
       { href: "/assistant", label: "nav.assistant", icon: Sparkles, keywords: ["assistant", "ai", "ask", "question", "chat", "report", "summary", "insights"], permission: "ai.assistant.view" },
       { href: "/dashboards", label: "nav.dashboards", icon: PieChart, keywords: ["dashboards", "analytics", "reports", "charts", "kpi", "forecast", "bi"], permission: "analytics.dashboards.view" },
       { href: "/approvals", label: "nav.approvals", icon: Stamp, keywords: ["approvals", "approve", "reject", "inbox", "sign off"] },
+      { href: "/documents", label: "nav.documents", icon: FolderOpen, keywords: ["documents", "files", "library", "upload", "licence", "certificate", "contract", "expiry"], permission: "documents.files.view" },
+      { href: "/notifications", label: "nav.notifications", icon: Bell, keywords: ["notifications", "alerts", "inbox", "email preferences", "reminders"] },
     ],
   },
   {

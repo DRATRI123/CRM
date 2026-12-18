@@ -152,6 +152,16 @@ pub async fn open(
             // In sequence, only the first approver is asked now.
             if mode != "sequence" || i == 0 {
                 mails.push(ask_mail(state, email, id, &title, &label, details.as_deref()));
+                crate::notify::push(
+                    ctx.tx.conn(),
+                    None,
+                    *u,
+                    "approval.requested",
+                    &format!("Approval needed: {title}"),
+                    Some(&label),
+                    &format!("/approvals?id={id}"),
+                )
+                .await?;
             }
             names.push(name);
         }
@@ -438,6 +448,16 @@ pub async fn decide(
             if let Some(next) = next_in_line(&a.approvers)
                 && let Some((email, _)) = email_of(&mut ctx, next.user_id).await?
             {
+                crate::notify::push(
+                    ctx.tx.conn(),
+                    None,
+                    next.user_id,
+                    "approval.requested",
+                    &format!("Approval needed: {}", a.title),
+                    a.record_label.as_deref(),
+                    &format!("/approvals?id={id}"),
+                )
+                .await?;
                 mails.push(ask_mail(
                     &state,
                     email,

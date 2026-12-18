@@ -12,6 +12,7 @@ import { Timeline } from "@/components/crm/timeline";
 import { usePipelines } from "@/components/sales/hooks";
 import { LostDialog } from "@/components/sales/lost-dialog";
 import { OpportunitySheet } from "@/components/sales/opportunity-sheet";
+import { RecordDocuments } from "@/components/documents/document-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -292,6 +293,7 @@ function OpportunityDetail() {
           </Card>
 
           <CustomFieldsCard entity="opportunity" record={o} />
+          <RecordDocuments recordType="opportunity" recordId={o.id} />
 
           {(can("sales.quotes.view") || can("sales.orders.view")) && (
             <Card>

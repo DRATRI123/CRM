@@ -23,8 +23,8 @@ use tower_http::{
 };
 
 use crate::{
-    analytics, assistant, auth, automation, company, config::Config, crm, custom, error::AppError, hr, mail::Mailer,
-    rate_limit::RateLimiter, sales, work,
+    analytics, assistant, auth, automation, company, config::Config, crm, custom, documents, error::AppError, hr,
+    mail::Mailer, notify, rate_limit::RateLimiter, sales, storage::Storage, work,
 };
 
 /// Shared state handed to every handler.
@@ -34,6 +34,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub limiter: Arc<RateLimiter>,
     pub mailer: Arc<Mailer>,
+    pub storage: Arc<Storage>,
 }
 
 impl AppState {
@@ -41,7 +42,14 @@ impl AppState {
     pub async fn from_config(pool: PgPool, config: Config) -> anyhow::Result<Self> {
         let limiter = RateLimiter::connect(config.redis_url.as_deref()).await?;
         let mailer = Mailer::from_config(config.smtp_url.as_deref(), &config.mail_from)?;
-        Ok(Self { pool, config: Arc::new(config), limiter: Arc::new(limiter), mailer: Arc::new(mailer) })
+        let storage = Storage::from_config(&config.storage)?;
+        Ok(Self {
+            pool,
+            config: Arc::new(config),
+            limiter: Arc::new(limiter),
+            mailer: Arc::new(mailer),
+            storage: Arc::new(storage),
+        })
     }
 }
 
@@ -237,17 +245,35 @@ pub fn router(state: AppState) -> Router {
         .route("/assistant/status", get(assistant::status))
         .route("/assistant/conversations", get(assistant::list))
         .route("/assistant/conversations/{id}", get(assistant::get).patch(assistant::rename).delete(assistant::delete))
-        // The normal time limit covers every route above ...
+        .route("/documents", get(documents::list))
+        .route("/documents/categories", get(documents::categories))
+        .route("/documents/{id}", get(documents::get).patch(documents::update).delete(documents::delete))
+        .route("/documents/{id}/versions/{version}/content", get(documents::content))
+        .route("/notifications", get(notify::list))
+        .route("/notifications/unread", get(notify::unread_count))
+        .route("/notifications/read-all", post(notify::mark_all_read))
+        .route("/notifications/preferences", get(notify::preferences).put(notify::save_preferences))
+        .route("/notifications/{id}", delete(notify::dismiss))
+        .route("/notifications/{id}/read", post(notify::mark_read))
+        // The normal body and time limits cover every route above ...
+        .layer(RequestBodyLimitLayer::new(state.config.max_body_bytes))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             Duration::from_secs(state.config.request_timeout_secs),
         ))
         // ... while an answer may take several read-only lookups.
         .route("/assistant/messages", post(assistant::ask))
+        .layer(RequestBodyLimitLayer::new(state.config.max_body_bytes))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             assistant::ANSWER_TIMEOUT + Duration::from_secs(10),
-        ));
+        ))
+        // ... and uploads may be large and slow.
+        .route("/documents", post(documents::upload))
+        .route("/documents/{id}/versions", post(documents::add_version))
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .layer(RequestBodyLimitLayer::new(state.config.max_upload_bytes))
+        .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(300)));
 
     let api: Router = Router::new()
         .route("/health/live", get(health::live))
@@ -256,7 +282,6 @@ pub fn router(state: AppState) -> Router {
         .nest("/api/v1", api_v1)
         .fallback(|| async { AppError::NotFound })
         // Router::layer wraps one at a time; the last added runs first (outermost).
-        .layer(RequestBodyLimitLayer::new(state.config.max_body_bytes))
         .layer(cors)
         .layer(axum::middleware::from_fn(middleware::security_headers))
         .layer(axum::middleware::from_fn(middleware::request_context))
@@ -296,8 +321,9 @@ fn cors_layer(config: &Config) -> CorsLayer {
             HeaderName::from_static("x-company-id"),
             HeaderName::from_static("x-request-id"),
             HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static("x-file-name"),
             HeaderName::from_static(auth::CSRF_HEADER),
         ])
-        .expose_headers([HeaderName::from_static("x-request-id"), header::ETAG])
+        .expose_headers([HeaderName::from_static("x-request-id"), header::ETAG, header::CONTENT_DISPOSITION])
         .max_age(Duration::from_secs(600))
 }

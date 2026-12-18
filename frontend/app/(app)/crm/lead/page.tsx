@@ -11,6 +11,7 @@ import { LeadSheet } from "@/components/crm/lead-sheet";
 import { OwnerSelect } from "@/components/crm/owner-select";
 import { ScoreRing } from "@/components/crm/score";
 import { Timeline } from "@/components/crm/timeline";
+import { RecordDocuments } from "@/components/documents/document-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -380,6 +381,7 @@ function LeadView({ id }: { id: string }) {
             {lead.description && <p className="mt-3 border-t border-border pt-3 text-[13px] leading-6 whitespace-pre-wrap text-ink-muted">{lead.description}</p>}
           </Card>
           <CustomFieldsCard entity="lead" record={lead} />
+          <RecordDocuments recordType="lead" recordId={lead.id} />
         </div>
         <Timeline leadId={lead.id} canLog={lead.status !== "converted"} nameOf={nameOf} onChanged={() => void reload()} />
       </div>

@@ -33,21 +33,24 @@ async fn main() -> anyhow::Result<()> {
     let embedded = !matches!(std::env::var("WORKFLOW_WORKER").as_deref(), Ok("off" | "false" | "0"));
     if worker_only {
         let worker = automation::engine::spawn(state.clone());
+        let notifier = crm_api::notify::spawn(state.clone());
         shutdown_signal().await;
         worker.abort();
+        notifier.abort();
         pool.close().await;
         tracing::info!("worker shut down");
         return Ok(());
     }
-    let worker = embedded.then(|| automation::engine::spawn(state.clone()));
+    let worker = embedded.then(|| (automation::engine::spawn(state.clone()), crm_api::notify::spawn(state.clone())));
     let app = router(state);
     let listener = TcpListener::bind(addr).await.with_context(|| format!("binding {addr}"))?;
     tracing::info!(%addr, "listening");
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(shutdown_signal())
         .await?;
-    if let Some(w) = worker {
+    if let Some((w, n)) = worker {
         w.abort();
+        n.abort();
     }
     pool.close().await;
     tracing::info!("shut down cleanly");

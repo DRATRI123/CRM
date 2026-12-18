@@ -615,6 +615,22 @@ pub async fn decide(
     )
     .await?;
     let r = load_request(&mut ctx, id).await?;
+    let me = ctx.user.user_id;
+    let range = if r.start_date == r.end_date {
+        r.start_date.to_string()
+    } else {
+        format!("{} – {}", r.start_date, r.end_date)
+    };
+    crate::notify::push(
+        ctx.tx.conn(),
+        Some(me),
+        r.user_id,
+        "leave.decided",
+        &format!("Leave {status}: {} ({range})", r.leave_type_name),
+        note.as_deref(),
+        "/hr/leave",
+    )
+    .await?;
     ctx.commit().await?;
     Ok(Json(r))
 }

@@ -87,4 +87,7 @@ cd frontend && npm test && npm run build
 | `ANTHROPIC_API_KEY` | intelligence | unset → the assistant page explains it is off; everything else works |
 | `INTELLIGENCE_CORE_API_URL` | intelligence | `http://127.0.0.1:8080` — where assistant tools call the core API back |
 | `INTELLIGENCE_ASSISTANT_MODEL`, `INTELLIGENCE_ASSISTANT_EFFORT`, `INTELLIGENCE_ASSISTANT_MAX_ROUNDS` | intelligence | `claude-opus-5-5`, `medium`, `8` |
+| `STORAGE_BACKEND` | api | `fs` (files under `STORAGE_DIR`, default `./data/files`; required in production) or `s3` |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | api | for `s3`: any S3-compatible store (AWS, MinIO, R2), path-style; https in production; region `us-east-1` |
+| `MAX_UPLOAD_BYTES` | api | `26214400` (25 MB) per document upload |
 | `NEXT_PUBLIC_API_URL` | web | `http://localhost:8080` |

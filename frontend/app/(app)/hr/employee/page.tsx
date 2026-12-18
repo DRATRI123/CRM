@@ -6,6 +6,7 @@ import { Banknote, BriefcaseBusiness, HeartPulse, Lock, Plus, Trash2, UserRound 
 
 import { AddressFields } from "@/components/org/address-fields";
 import { MemberAvatar } from "@/components/org/member-avatar";
+import { RecordDocuments } from "@/components/documents/document-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -400,6 +401,7 @@ function EmployeeView() {
       <div className="flex flex-col gap-5">
         <ProfileForms key={`${p.membership_id}:${p.version}`} p={p} onSaved={(n) => setData(() => n)} />
         {p.can_view_salary && <CompensationSection p={p} />}
+        <RecordDocuments recordType="employee" recordId={p.membership_id} />
       </div>
     </>
   );

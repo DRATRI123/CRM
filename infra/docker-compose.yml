@@ -31,6 +31,18 @@ services:
     volumes: [minio:/data]
     ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
 
+  # Creates the private documents bucket once; files are only ever served through the api.
+  minio-init:
+    image: minio/mc:latest
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/crm-files && mc anonymous set none local/crm-files
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    depends_on: [minio]
+    restart: on-failure
+
   migrate:
     build: ../backend
     command: ["crm-api", "migrate"]
@@ -55,10 +67,16 @@ services:
       PUBLIC_WEB_URL: http://localhost:3000
       INTELLIGENCE_URL: http://intelligence:8090
       INTELLIGENCE_INTERNAL_SECRET: ${INTELLIGENCE_INTERNAL_SECRET:?set in .env}
+      STORAGE_BACKEND: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: crm-files
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
+      minio-init: { condition: service_completed_successfully }
 
   intelligence:
     build: ../services/intelligence

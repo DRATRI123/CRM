@@ -93,8 +93,10 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert("x-frame-options", HeaderValue::from_static("DENY"));
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    h.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"));
-    h.insert("cache-control", HeaderValue::from_static("no-store"));
+    // A handler may set a policy of its own (file downloads add `sandbox`).
+    h.entry("content-security-policy")
+        .or_insert(HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"));
+    h.entry("cache-control").or_insert(HeaderValue::from_static("no-store"));
     res
 }
 

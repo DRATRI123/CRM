@@ -200,11 +200,27 @@ Migration `…015_membership_visibility` replaces the `memberships` policy: with
 
 Permission: `ai.assistant.view` (admins, managers, employees).
 
+## Implemented (Phase 11a — documents & notifications)
+
+| Object | Purpose |
+|---|---|
+| `documents` | Title (1–200), description, category (1–60), optional link `record_type` (lead, customer, opportunity, project, employee) + `record_id` (both or neither — neither means the company library), owner placement (user, branch, department), `expires_on`, `reminded_stage` (30, 7, 0), `current_version`, soft delete. |
+| `document_versions` | One row per upload: `version` (unique per document), `file_name`, sniffed `content_type`, `size_bytes`, `sha256`, `storage_key` (`{company}/{document}/{uuid}`), note, uploader. |
+| `storage_trash` | Object keys waiting for deletion; the runtime role may only insert. `app_claim_storage_trash(limit)` (SECURITY DEFINER) hands them to the worker. |
+| `notifications` | Recipient `user_id`, `kind` (`task.assigned`, `approval.requested`, `leave.decided`, `document.expiring`), title, body, relative `link`, actor, `read_at`, `email_status` (none, pending, sent, failed). Policies are own-only for select/update/delete; the runtime role can update only `read_at` and cannot insert. |
+| `notification_preferences` | Per person and kind: `in_app`, `email`. Own-only. |
+
+`app_notify(user, kind, title, body, link, email_default)` is the only way to create a notification: it checks the recipient is an active member of the current company and applies their preferences (in-app off → the row is stored already read, as an email-only record). `app_claim_notification_emails` / `app_mark_notification_email_failed` drive the email outbox; `app_queue_document_reminders()` notifies the uploader (and, for employee files, the employee) at 30, 7 and 0 days before expiry in the company's time zone; `app_prune_notifications()` removes read notifications after 180 days. The worker runs inside `serve` (or `crm-api worker`).
+
+A document is visible only when its linked record is (a lead document follows lead visibility, an employee document needs that employee's HR view or being that employee); library documents use `documents.files.*` scopes. Downloads of employee documents are audited as `document.downloaded`.
+
+Permissions: `documents.files.view|create|edit|delete` — admins all, managers view/create company-wide, edit branch, delete own; employees view company, create/edit/delete own.
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 11 | `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
+| 11b | `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
 
 ## Retention
 

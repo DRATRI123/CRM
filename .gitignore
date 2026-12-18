@@ -17,3 +17,5 @@ node_modules/
 # OS
 .DS_Store
 dump.rdb
+# Local document storage (STORAGE_BACKEND=fs)
+backend/data/

@@ -700,6 +700,19 @@ pub async fn create(
     automation::emit(&mut ctx, "task", "created", id, &[]).await?;
     ctx.audit(&meta, "work.task.created", "task", id, json!({ "title": title, "project_id": req.project_id })).await?;
     let t = load(&mut ctx, id).await?;
+    if let Some(u) = t.assignee_user_id {
+        let me = ctx.user.user_id;
+        crate::notify::push(
+            ctx.tx.conn(),
+            Some(me),
+            u,
+            "task.assigned",
+            &format!("New task for you: {}", t.title),
+            t.due_date.map(|d| format!("Due {d}")).as_deref(),
+            &format!("/work/task?id={id}"),
+        )
+        .await?;
+    }
     let d = detail(&mut ctx, t).await?;
     ctx.commit().await?;
     Ok((StatusCode::CREATED, Json(d)))
@@ -1110,8 +1123,19 @@ pub async fn assign(
     if n == 0 {
         return Err(stale());
     }
-    if req.assignee_user_id.is_some() {
+    if let Some(u) = req.assignee_user_id {
         automation::emit(&mut ctx, "task", "assigned", id, &["owner_user_id".into()]).await?;
+        let me = ctx.user.user_id;
+        crate::notify::push(
+            ctx.tx.conn(),
+            Some(me),
+            u,
+            "task.assigned",
+            &format!("Task assigned to you: {}", cur.title),
+            cur.due_date.map(|d| format!("Due {d}")).as_deref(),
+            &format!("/work/task?id={id}"),
+        )
+        .await?;
     }
     ctx.audit(
         &meta,

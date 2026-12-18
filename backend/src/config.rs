@@ -64,6 +64,62 @@ pub struct Config {
     pub trust_proxy: bool,
     /// Intelligence service (forecasting, AI). Optional: features that need it report it as unavailable.
     pub intelligence: Option<IntelligenceConfig>,
+    /// Where uploaded files are kept.
+    pub storage: StorageConfig,
+    /// Largest accepted upload, in bytes.
+    pub max_upload_bytes: usize,
+}
+
+#[derive(Clone)]
+pub enum StorageConfig {
+    /// A local directory (single server, development).
+    Fs { dir: std::path::PathBuf },
+    /// An S3-compatible bucket.
+    S3 { endpoint: String, bucket: String, region: String, access_key_id: String, secret_access_key: String },
+}
+
+impl std::fmt::Debug for StorageConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StorageConfig::Fs { dir } => write!(f, "Fs({})", dir.display()),
+            StorageConfig::S3 { endpoint, bucket, .. } => write!(f, "S3({endpoint}/{bucket})"),
+        }
+    }
+}
+
+impl StorageConfig {
+    fn from_env(environment: Environment) -> anyhow::Result<Self> {
+        match var("STORAGE_BACKEND").as_deref() {
+            Some("s3") => {
+                let need = |k: &str| var(k).with_context(|| format!("{k} is required with STORAGE_BACKEND=s3"));
+                let endpoint = need("S3_ENDPOINT")?;
+                if !(endpoint.starts_with("https://") || endpoint.starts_with("http://")) {
+                    bail!("S3_ENDPOINT must be an http(s) URL");
+                }
+                if environment == Environment::Production && endpoint.starts_with("http://") {
+                    bail!("S3_ENDPOINT must use https in production");
+                }
+                Ok(StorageConfig::S3 {
+                    endpoint,
+                    bucket: need("S3_BUCKET")?,
+                    region: var("S3_REGION").unwrap_or_else(|| "us-east-1".into()),
+                    access_key_id: need("S3_ACCESS_KEY_ID")?,
+                    secret_access_key: need("S3_SECRET_ACCESS_KEY")?,
+                })
+            }
+            Some("fs") | None => {
+                let dir = match var("STORAGE_DIR") {
+                    Some(d) => std::path::PathBuf::from(d),
+                    None if environment == Environment::Production => {
+                        bail!("set STORAGE_BACKEND=s3 (or STORAGE_BACKEND=fs with STORAGE_DIR) in production")
+                    }
+                    None => std::path::PathBuf::from("./data/files"),
+                };
+                Ok(StorageConfig::Fs { dir })
+            }
+            Some(other) => bail!("STORAGE_BACKEND must be s3 or fs, not {other}"),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -106,6 +162,7 @@ impl std::fmt::Debug for Config {
             .field("public_web_url", &self.public_web_url)
             .field("allow_signup", &self.auth.allow_signup)
             .field("intelligence_url", &self.intelligence.as_ref().map(|i| i.url.as_str()))
+            .field("storage", &self.storage)
             .finish()
     }
 }
@@ -166,6 +223,8 @@ impl Config {
                     Some(IntelligenceConfig { url: url.trim_end_matches('/').to_owned(), secret: secret.into_bytes() })
                 }
             },
+            storage: StorageConfig::from_env(environment)?,
+            max_upload_bytes: parse("MAX_UPLOAD_BYTES", 25 * 1024 * 1024usize)?,
         };
         cfg.validate()?;
         Ok(cfg)

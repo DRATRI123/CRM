@@ -23,13 +23,16 @@ pub mod crm;
 pub mod crypto;
 pub mod custom;
 pub mod db;
+pub mod documents;
 pub mod error;
 pub mod hr;
 pub mod http;
 pub mod internal_auth;
 pub mod mail;
+pub mod notify;
 pub mod rate_limit;
 pub mod sales;
+pub mod storage;
 pub mod telemetry;
 pub mod work;
 

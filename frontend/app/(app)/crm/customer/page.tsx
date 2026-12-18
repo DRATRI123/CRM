@@ -11,6 +11,7 @@ import { useMembers, useSources, useTagSuggestions } from "@/components/crm/hook
 import { OwnerSelect } from "@/components/crm/owner-select";
 import { Timeline } from "@/components/crm/timeline";
 import { AddressFields } from "@/components/org/address-fields";
+import { RecordDocuments } from "@/components/documents/document-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -405,6 +406,7 @@ function CustomerView({ id }: { id: string }) {
           </Card>
 
           <CustomFieldsCard entity="customer" record={c} />
+          <RecordDocuments recordType="customer" recordId={c.id} />
 
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3">

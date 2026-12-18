@@ -163,6 +163,10 @@ permissions! {
     ANALYTICS_DASHBOARDS_VIEW  = ("analytics", "dashboards", view,   "Use dashboards and build private ones", false),
     ANALYTICS_DASHBOARDS_SHARE = ("analytics", "dashboards", share,  "Publish dashboards to the whole company", false),
     AI_ASSISTANT_VIEW          = ("ai", "assistant", view,           "Ask the AI assistant about data you can already see", false),
+    DOCUMENTS_FILES_VIEW       = ("documents", "files", view,       "View documents in the company library", false),
+    DOCUMENTS_FILES_CREATE     = ("documents", "files", create,     "Upload documents and new versions", false),
+    DOCUMENTS_FILES_EDIT       = ("documents", "files", edit,       "Rename documents and change their category or expiry", false),
+    DOCUMENTS_FILES_DELETE     = ("documents", "files", delete,     "Delete documents", false),
 }
 
 /// Look up a permission by its key.

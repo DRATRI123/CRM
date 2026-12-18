@@ -16,6 +16,7 @@ import { useTheme } from "@/lib/theme";
 import { CommandPalette } from "./command-palette";
 import { CompanySwitcher } from "./company-switcher";
 import { UserMenu } from "./user-menu";
+import { NotificationBell } from "@/components/notifications/bell";
 
 const SIDEBAR_KEY = "crm.sidebar.collapsed";
 
@@ -204,6 +205,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {resolved === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </Button>
+            <NotificationBell />
             <UserMenu />
           </div>
         </header>

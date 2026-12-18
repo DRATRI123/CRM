@@ -62,11 +62,17 @@ export type RequestOptions = {
   fetchImpl?: typeof fetch;
   /** `blob` returns the raw body (downloads such as CSV exports). */
   responseType?: "json" | "blob";
+  /** Send a file as the raw body (uploads); its name goes in `x-file-name`. */
+  file?: Blob & { name?: string };
 };
 
 export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  if (opts.file) {
+    headers["Content-Type"] = "application/octet-stream";
+    headers["X-File-Name"] = encodeURIComponent(opts.file.name ?? "file");
+  }
   if (opts.companyId) headers["X-Company-Id"] = opts.companyId;
   if (opts.accessToken) headers["Authorization"] = `Bearer ${opts.accessToken}`;
   if (opts.csrf) headers["X-CSRF-Protection"] = "1";
@@ -76,7 +82,7 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
     res = await doFetch(`${API_URL}${path}`, {
       method: opts.method ?? "GET",
       headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      body: opts.file ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
       credentials: "include",
       signal: opts.signal,
     });
@@ -1310,3 +1316,61 @@ export type AssistantMessage = {
 export type AssistantDetail = AssistantConversation & { messages: AssistantMessage[] };
 
 export type AssistantAnswer = { conversation: AssistantConversation; question: AssistantMessage; answer: AssistantMessage };
+
+export type DocumentRecordType = "lead" | "customer" | "opportunity" | "project" | "employee";
+
+export type DocumentItem = {
+  id: string;
+  title: string;
+  description: string | null;
+  category: string | null;
+  record_type: DocumentRecordType | null;
+  record_id: string | null;
+  owner_user_id: string;
+  owner_name: string;
+  expires_on: string | null;
+  version: number;
+  file_name: string | null;
+  content_type: string | null;
+  size_bytes: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DocumentVersion = {
+  version: number;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  note: string | null;
+  uploaded_by_name: string;
+  created_at: string;
+};
+
+export type DocumentDetail = DocumentItem & {
+  record_label: string | null;
+  versions: DocumentVersion[];
+  can_edit: boolean;
+  can_delete: boolean;
+  previewable: boolean;
+};
+
+export type DocumentPage = { items: DocumentItem[]; total: number; can_upload: boolean };
+
+export type NotificationKind = "task.assigned" | "approval.requested" | "leave.decided" | "document.expiring";
+
+export type NotificationItem = {
+  id: string;
+  kind: NotificationKind | string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  actor_name: string | null;
+  read_at: string | null;
+  created_at: string;
+};
+
+export type Inbox = { items: NotificationItem[]; unread: number; next: string | null };
+
+export type NotificationPreference = { kind: NotificationKind; in_app: boolean; email: boolean; email_available: boolean };

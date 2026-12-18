@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordDocuments } from "@/components/documents/document-row";
 import { Suspense, useCallback, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -32,7 +33,7 @@ import { isoDate } from "@/lib/sales";
 import { formatMinutes, progress, projectStatusTone } from "@/lib/work";
 import { useResource } from "@/lib/use-resource";
 
-type Tab = "board" | "list" | "timeline" | "milestones" | "members";
+type Tab = "board" | "list" | "timeline" | "milestones" | "members" | "documents";
 
 function ProjectView({ id }: { id: string }) {
   const { t, formatDate } = useI18n();
@@ -44,7 +45,7 @@ function ProjectView({ id }: { id: string }) {
   const projects = useProjectOptions();
   const { members } = useMembers();
   const initialTab = params.get("tab") as Tab | null;
-  const [tab, setTab] = useState<Tab>(initialTab && ["board", "list", "timeline", "milestones", "members"].includes(initialTab) ? initialTab : "board");
+  const [tab, setTab] = useState<Tab>(initialTab && ["board", "list", "timeline", "milestones", "members", "documents"].includes(initialTab) ? initialTab : "board");
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [creating, setCreating] = useState<TaskPreset | null>(null);
@@ -147,6 +148,7 @@ function ProjectView({ id }: { id: string }) {
             { key: "timeline", label: t("work.project.timeline") },
             { key: "milestones", label: t("work.project.milestones") },
             { key: "members", label: t("work.field.members") },
+            { key: "documents", label: t("doc.heading") },
           ]}
         />
       </div>
@@ -166,6 +168,7 @@ function ProjectView({ id }: { id: string }) {
       {tab === "timeline" && <ProjectTimeline key={boardKey} projectId={p.id} />}
       {tab === "milestones" && <Milestones project={p} onChange={res.reload} onError={setError} onAddTask={(m) => setCreating({ project_id: p.id, milestone_id: m.id, due_date: m.due_date })} />}
       {tab === "members" && <Members project={p} onChange={res.reload} onError={setError} />}
+      {tab === "documents" && <RecordDocuments recordType="project" recordId={p.id} />}
       <TaskSheet
         open={!!creating}
         task={null}
