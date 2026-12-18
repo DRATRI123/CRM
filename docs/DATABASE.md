@@ -216,11 +216,28 @@ A document is visible only when its linked record is (a lead document follows le
 
 Permissions: `documents.files.view|create|edit|delete` — admins all, managers view/create company-wide, edit branch, delete own; employees view company, create/edit/delete own.
 
+## Implemented (Phase 11b — integrations)
+
+| Object | Purpose |
+|---|---|
+| `api_keys` | Personal keys: `prefix` (10 chars, unique, shown as `crm_<prefix>_…`), `secret_hash` (SHA-256 of the whole token — the token itself is never stored), `read_only`, `expires_at`, `last_used_at`, `revoked_at/by`. The runtime role may only revoke. `app_authenticate_api_key(prefix, hash)` (SECURITY DEFINER) resolves a key to its owner and company, only while the owner is an active member and the user is active. |
+| `webhooks` | Endpoint `url`, `events text[]` (`lead.created`, `customer.updated`, …), encrypted signing `secret_enc`, `is_active`, `failure_streak`, `disabled_reason`, soft delete. |
+| `webhook_deliveries` | One row per event and endpoint: payload, status (pending, sending, succeeded, failed), attempts, `next_attempt_at`, last HTTP status/error, duration. Retries after 1m, 5m, 30m, 2h, 6h, 12h and fails after 7 attempts; 10 failures in a row switch the endpoint off. Finished rows are pruned after 30 days. |
+| `messaging_providers` | One per company and channel (`sms`, `whatsapp`): `twilio` or `meta_whatsapp`, label, non-secret `settings`, encrypted token, test result. |
+| `outbound_messages` | SMS/WhatsApp log: record link, E.164 `to_number`, body (1–1600), status (queued, sending, sent, failed), provider message id, error, sender. Kept when the provider is disconnected (`provider_id` set null). |
+| `imports` | Import history: entity, file name, totals (created, skipped, rejected) and the row problems. |
+
+Workers claim deliveries and messages with `app_claim_webhook_deliveries` / `app_claim_outbound_messages` (2-minute lease) and finish them with `app_finish_*`. Webhook requests carry `X-Ledger-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "t.body")>`; URLs must be https and resolve to public addresses (checked again at send time, the connection pinned to the checked address, no redirects).
+
+An API key acts as its owner in one company with at most the owner's permissions; read-only keys refuse anything but GET/HEAD; keys cannot reach account or company-switching endpoints, nor the assistant. Rate limit 600 requests/minute per key.
+
+Permissions: `integrations.api_keys.create` (admins, managers), `integrations.api_keys.manage`, `integrations.webhooks.manage`, `integrations.providers.configure` (admins), `integrations.messages.create` (admins company, managers branch, employees own records), `crm.imports.create` (admins, managers), `crm.leads.export` / `crm.customers.export` (admins company, managers branch). Imports and exports are audited (`crm.imported`, `crm.leads.exported`, `crm.customers.exported`).
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 11b | `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
+| 12 | `idempotency_keys`, monthly partitions of `audit_logs` |
 
 ## Retention
 

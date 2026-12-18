@@ -1,5 +1,6 @@
 import {
   Bell,
+  Plug,
   FolderOpen,
   Activity,
   PieChart,
@@ -80,6 +81,7 @@ export const navigation: NavSection[] = [
       { href: "/organisation/chart", label: "nav.chart", icon: Workflow, keywords: ["org chart", "hierarchy", "reporting", "managers"], permission: "company.members.view" },
       { href: "/organisation/roles", label: "nav.roles", icon: KeyRound, keywords: ["permissions", "access", "rbac"], permission: "company.roles.view" },
       { href: "/organisation/activity", label: "nav.activity", icon: History, keywords: ["audit", "log", "history", "changes"], permission: "audit.logs.view" },
+      { href: "/integrations", label: "nav.integrations", icon: Plug, keywords: ["integrations", "api", "api key", "webhook", "sms", "whatsapp", "twilio", "developer"], permission: "integrations.api_keys.create" },
       { href: "/organisation/settings", label: "nav.companySettings", icon: Settings2, keywords: ["company", "profile", "branding", "gst", "tax"], permission: "company.profile.view" },
     ],
   },

@@ -659,7 +659,7 @@ pub fn csv_cell(v: &str) -> String {
     format!("\"{}\"", v.replace('"', "\"\""))
 }
 
-fn csv_line(cells: &[&str]) -> String {
+pub fn csv_line(cells: &[&str]) -> String {
     let mut line = cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(",");
     line.push_str("\r\n");
     line

@@ -284,6 +284,14 @@ pub async fn create(
     meta: ClientMeta,
     Json(req): Json<CreateLead>,
 ) -> AppResult<(StatusCode, Json<Lead>)> {
+    let id = insert(&mut ctx, &meta, &req).await?;
+    let l = load(&mut ctx, id).await?;
+    ctx.commit().await?;
+    Ok((StatusCode::CREATED, Json(l)))
+}
+
+/// Validate and insert a lead (also used by imports); the caller commits.
+pub async fn insert(ctx: &mut CompanyCtx, meta: &ClientMeta, req: &CreateLead) -> AppResult<Uuid> {
     ctx.principal.require(&CRM_LEADS_CREATE)?;
     let full_name = clean_required("full_name", &req.full_name, 200)?;
     let company_name = opt("company_name", &req.company_name, 200)?;
@@ -292,29 +300,28 @@ pub async fn create(
     let phone = clean_phone("phone", req.phone.as_deref().unwrap_or(""))?;
     let value = clean_money("estimated_value", req.estimated_value.as_deref().unwrap_or(""))?;
     let currency = match value {
-        Some(_) => Some(currency_or_default(&mut ctx, req.currency.as_deref()).await?),
+        Some(_) => Some(currency_or_default(ctx, req.currency.as_deref()).await?),
         None => None,
     };
     let tags = clean_tags(&req.tags)?;
     let address = clean_address(req.address.as_ref().unwrap_or(&json!({})))?;
     let description = opt("description", &req.description, 4000)?;
-    check_source(&mut ctx, req.source_id).await?;
+    check_source(ctx, req.source_id).await?;
 
     let owner = req.owner_user_id.unwrap_or(ctx.user.user_id);
-    let (branch_id, department_id) = owner_placement(&mut ctx, "owner_user_id", owner).await?;
+    let (branch_id, department_id) = owner_placement(ctx, "owner_user_id", owner).await?;
     let placed = RecordAttrs { owner_user_id: Some(owner), branch_id, department_id };
     ctx.principal.require_for(&CRM_LEADS_CREATE, &placed)?;
     if owner != ctx.user.user_id {
         ctx.principal.require_for(&CRM_LEADS_ASSIGN, &placed)?;
     }
-    if !req.allow_duplicate && !find_duplicates(&mut ctx, email.as_deref(), phone.as_deref(), None).await?.is_empty() {
+    if !req.allow_duplicate && !find_duplicates(ctx, email.as_deref(), phone.as_deref(), None).await?.is_empty() {
         return Err(AppError::Conflict(
             "a lead or customer with this email or phone already exists; review it or create anyway".into(),
         ));
     }
 
-    let custom =
-        entity::apply(&mut ctx, "lead", &json!({}), Some(&req.custom.clone().unwrap_or_default()), None).await?;
+    let custom = entity::apply(ctx, "lead", &json!({}), Some(&req.custom.clone().unwrap_or_default()), None).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO leads (company_id, full_name, company_name, title, email, phone, source_id, estimated_value,
                             currency, tags, address, description, owner_user_id, branch_id, department_id, created_by, custom_data)
@@ -339,16 +346,14 @@ pub async fn create(
     .bind(&custom)
     .fetch_one(ctx.tx.conn())
     .await?;
-    log_event(&mut ctx, Parent::Lead(id), "created", "Lead created", json!({})).await?;
+    log_event(ctx, Parent::Lead(id), "created", "Lead created", json!({})).await?;
     if owner != ctx.user.user_id {
-        log_event(&mut ctx, Parent::Lead(id), "assigned", "Lead assigned", json!({ "to": owner })).await?;
+        log_event(ctx, Parent::Lead(id), "assigned", "Lead assigned", json!({ "to": owner })).await?;
     }
-    rescore(&mut ctx, id).await?;
-    automation::emit(&mut ctx, "lead", "created", id, &[]).await?;
-    ctx.audit(&meta, "crm.lead.created", "lead", id, json!({ "full_name": full_name, "owner_user_id": owner })).await?;
-    let l = load(&mut ctx, id).await?;
-    ctx.commit().await?;
-    Ok((StatusCode::CREATED, Json(l)))
+    rescore(ctx, id).await?;
+    automation::emit(ctx, "lead", "created", id, &[]).await?;
+    ctx.audit(meta, "crm.lead.created", "lead", id, json!({ "full_name": full_name, "owner_user_id": owner })).await?;
+    Ok(id)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

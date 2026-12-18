@@ -91,7 +91,12 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
     throw new ApiError(0, "network", "Cannot reach the server");
   }
   if (!res.ok) throw await parseError(res);
-  if (res.status === 204 || res.status === 202) return undefined as T;
+  if (res.status === 204) return undefined as T;
+  if (res.status === 202) {
+    // Accepted: some endpoints describe what was queued, others send nothing.
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
   if (opts.responseType === "blob") return (await res.blob()) as T;
   return (await res.json()) as T;
 }
@@ -1374,3 +1379,116 @@ export type NotificationItem = {
 export type Inbox = { items: NotificationItem[]; unread: number; next: string | null };
 
 export type NotificationPreference = { kind: NotificationKind; in_app: boolean; email: boolean; email_available: boolean };
+
+/* ---- Integrations (Phase 11b) ---- */
+
+export type ApiKey = {
+  id: string;
+  name: string;
+  prefix: string;
+  read_only: boolean;
+  expires_at: string | null;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  user_id: string;
+  user_name: string;
+  status: "active" | "expired" | "revoked";
+};
+export type ApiKeyList = { items: ApiKey[]; can_create: boolean; can_manage: boolean };
+export type CreatedApiKey = { key: ApiKey; token: string };
+
+export type DeliveryStatus = "pending" | "sending" | "succeeded" | "failed";
+export type Webhook = {
+  id: string;
+  name: string;
+  url: string;
+  events: string[];
+  is_active: boolean;
+  failure_streak: number;
+  disabled_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  last_status: DeliveryStatus | null;
+  last_delivery_at: string | null;
+};
+export type WebhookList = { items: Webhook[]; events: string[] };
+export type CreatedWebhook = { webhook: Webhook; secret: string };
+export type WebhookDelivery = {
+  id: string;
+  event: string;
+  status: DeliveryStatus;
+  attempts: number;
+  next_attempt_at: string;
+  last_status_code: number | null;
+  last_error: string | null;
+  duration_ms: number | null;
+  created_at: string;
+  finished_at: string | null;
+  payload: Record<string, unknown>;
+};
+export type WebhookDetail = { webhook: Webhook; deliveries: WebhookDelivery[]; next: string | null };
+
+export type MessageChannel = "sms" | "whatsapp";
+export type MessagingProvider = {
+  id: string;
+  channel: MessageChannel;
+  provider: "twilio" | "meta_whatsapp";
+  label: string;
+  settings: { account_sid?: string; from?: string; phone_number_id?: string };
+  is_active: boolean;
+  last_test_at: string | null;
+  last_test_ok: boolean | null;
+  last_error: string | null;
+  updated_at: string;
+};
+export type OutboundMessage = {
+  id: string;
+  channel: MessageChannel;
+  to_number: string;
+  body: string;
+  status: "queued" | "sending" | "sent" | "failed";
+  error: string | null;
+  sent_by: string | null;
+  sent_by_name: string | null;
+  created_at: string;
+  sent_at: string | null;
+};
+export type MessageThread = {
+  items: OutboundMessage[];
+  channels: MessageChannel[];
+  can_send: boolean;
+  suggested_to: string | null;
+};
+
+export type ImportEntity = "lead" | "customer";
+export type ImportField = {
+  key: string;
+  label: string;
+  required: boolean;
+  aliases: string[];
+  field_type: string | null;
+};
+export type ParsedImportFile = { file_name: string; headers: string[]; rows: string[][] };
+export type ImportProblem = { row: number; field: string | null; message: string };
+export type ImportResult = {
+  id: string | null;
+  dry_run: boolean;
+  total: number;
+  created: number;
+  skipped: number;
+  rejected: number;
+  problems: ImportProblem[];
+};
+export type ImportRecord = {
+  id: string;
+  entity: ImportEntity;
+  file_name: string | null;
+  total: number;
+  created: number;
+  skipped: number;
+  rejected: number;
+  problems: ImportProblem[];
+  created_by_name: string;
+  created_at: string;
+};

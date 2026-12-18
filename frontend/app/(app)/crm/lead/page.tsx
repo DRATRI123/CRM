@@ -12,6 +12,7 @@ import { OwnerSelect } from "@/components/crm/owner-select";
 import { ScoreRing } from "@/components/crm/score";
 import { Timeline } from "@/components/crm/timeline";
 import { RecordDocuments } from "@/components/documents/document-row";
+import { RecordMessages } from "@/components/integrations/record-messages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -174,6 +175,7 @@ function LeadView({ id }: { id: string }) {
   const { members, nameOf } = useMembers();
   const tags = useTagSuggestions();
   const [editing, setEditing] = useState(false);
+  const [timelineVersion, setTimelineVersion] = useState(0);
   const [converting, setConverting] = useState(false);
   const [assigning, setAssigning] = useState<string | null>(null);
   const [losing, setLosing] = useState<{ status: LeadStatus; reason: string } | null>(null);
@@ -382,8 +384,9 @@ function LeadView({ id }: { id: string }) {
           </Card>
           <CustomFieldsCard entity="lead" record={lead} />
           <RecordDocuments recordType="lead" recordId={lead.id} />
+          <RecordMessages recordType="lead" recordId={lead.id} onSent={() => setTimelineVersion((v) => v + 1)} />
         </div>
-        <Timeline leadId={lead.id} canLog={lead.status !== "converted"} nameOf={nameOf} onChanged={() => void reload()} />
+        <Timeline leadId={lead.id} version={timelineVersion} canLog={lead.status !== "converted"} nameOf={nameOf} onChanged={() => void reload()} />
       </div>
 
       <LeadSheet open={editing} lead={lead} onClose={() => setEditing(false)} onSaved={(l) => setData(() => l)} sources={sources.data ?? []} members={members} tagSuggestions={tags} />

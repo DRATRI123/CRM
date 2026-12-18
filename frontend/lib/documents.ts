@@ -18,7 +18,7 @@ export function formatBytes(n: number, locale: Locale): string {
   return new Intl.NumberFormat(intlLocale[locale], {
     style: "unit",
     unit: units[i],
-    unitDisplay: "short",
+    unitDisplay: i === 0 ? "long" : "short",
     maximumFractionDigits: i === 0 ? 0 : v < 10 ? 1 : 0,
   }).format(v);
 }

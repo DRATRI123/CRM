@@ -38,6 +38,7 @@ export function Timeline({
   canLog,
   nameOf,
   onChanged,
+  version = 0,
 }: {
   leadId?: string;
   customerId?: string;
@@ -45,13 +46,16 @@ export function Timeline({
   canLog: boolean;
   nameOf: (userId: unknown) => string;
   onChanged?: () => void;
+  /** Bump to reload (after something elsewhere on the page logged an event). */
+  version?: number;
 }) {
   const { t, formatDateTime, formatRelative } = useI18n();
   const { api, active } = useCompany();
   const [filter, setFilter] = useState<"all" | ActivityKind>("all");
   const fetcher = useCallback(
     () => api<Activity[]>(`/api/v1/crm/timeline${query({ lead_id: leadId, customer_id: customerId, opportunity_id: opportunityId, kind: filter === "all" ? undefined : filter })}`),
-    [api, leadId, customerId, opportunityId, filter],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` only forces a reload
+    [api, leadId, customerId, opportunityId, filter, version],
   );
   const { data, loading, error, reload, setData } = useResource(active ? fetcher : null);
   const [more, setMore] = useState(false);
@@ -243,6 +247,9 @@ export function Timeline({
                       </span>
                     )}
                   </div>
+                  {system && a.event === "message_sent" && a.body && (
+                    <p className="mt-1 rounded-md bg-surface-sunken px-3 py-2 text-[13px] leading-6 break-words whitespace-pre-wrap text-ink-muted">{a.body}</p>
+                  )}
                   {!system &&
                     (editing?.id === a.id ? (
                       <div className="mt-2">

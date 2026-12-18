@@ -370,6 +370,14 @@ pub async fn create(
     meta: ClientMeta,
     Json(req): Json<CreateCustomer>,
 ) -> AppResult<(StatusCode, Json<CustomerDetail>)> {
+    let id = insert(&mut ctx, &meta, &req).await?;
+    let d = detail(&mut ctx, id).await?;
+    ctx.commit().await?;
+    Ok((StatusCode::CREATED, Json(d)))
+}
+
+/// Validate and insert a customer (also used by imports); the caller commits.
+pub async fn insert(ctx: &mut CompanyCtx, meta: &ClientMeta, req: &CreateCustomer) -> AppResult<Uuid> {
     ctx.principal.require(&CRM_CUSTOMERS_CREATE)?;
     if req.kind != "individual" && req.kind != "business" {
         return Err(invalid("kind", "must be individual or business"));
@@ -386,21 +394,21 @@ pub async fn create(
         Some(a) => Some(clean_address(a)?).filter(|a| a.as_object().is_some_and(|m| !m.is_empty())),
         None => None,
     };
-    check_source(&mut ctx, req.source_id).await?;
+    check_source(ctx, req.source_id).await?;
     let owner = req.owner_user_id.unwrap_or(ctx.user.user_id);
-    let (branch_id, department_id) = owner_placement(&mut ctx, "owner_user_id", owner).await?;
+    let (branch_id, department_id) = owner_placement(ctx, "owner_user_id", owner).await?;
     let placed = RecordAttrs { owner_user_id: Some(owner), branch_id, department_id };
     ctx.principal.require_for(&CRM_CUSTOMERS_CREATE, &placed)?;
     if owner != ctx.user.user_id {
         ctx.principal.require_for(&CRM_CUSTOMERS_ASSIGN, &placed)?;
     }
-    if !req.allow_duplicate && !find_duplicates(&mut ctx, email.as_deref(), phone.as_deref(), None).await?.is_empty() {
+    if !req.allow_duplicate && !find_duplicates(ctx, email.as_deref(), phone.as_deref(), None).await?.is_empty() {
         return Err(AppError::Conflict(
             "a lead or customer with this email or phone already exists; review it or create anyway".into(),
         ));
     }
     let custom =
-        entity::apply(&mut ctx, "customer", &json!({}), Some(&req.custom.clone().unwrap_or_default()), None).await?;
+        entity::apply(ctx, "customer", &json!({}), Some(&req.custom.clone().unwrap_or_default()), None).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO customers (company_id, kind, display_name, legal_name, email, phone, website, tax_id, industry,
                                 tags, source_id, owner_user_id, branch_id, department_id, created_by, custom_data)
@@ -435,13 +443,11 @@ pub async fn create(
         .execute(ctx.tx.conn())
         .await?;
     }
-    log_event(&mut ctx, Parent::Customer(id), "created", "Customer created", json!({})).await?;
-    automation::emit(&mut ctx, "customer", "created", id, &[]).await?;
-    ctx.audit(&meta, "crm.customer.created", "customer", id, json!({ "display_name": display_name, "kind": req.kind }))
+    log_event(ctx, Parent::Customer(id), "created", "Customer created", json!({})).await?;
+    automation::emit(ctx, "customer", "created", id, &[]).await?;
+    ctx.audit(meta, "crm.customer.created", "customer", id, json!({ "display_name": display_name, "kind": req.kind }))
         .await?;
-    let d = detail(&mut ctx, id).await?;
-    ctx.commit().await?;
-    Ok((StatusCode::CREATED, Json(d)))
+    Ok(id)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

@@ -93,6 +93,11 @@ export function eventMessage(
     case "order_fulfilled":
     case "order_cancelled":
       return { key: `crm.event.${a.event}` as MessageKey, vars: { number: String(d.number ?? "") } };
+    case "message_sent":
+      return {
+        key: d.channel === "whatsapp" ? "crm.event.whatsappSent" : "crm.event.smsSent",
+        vars: { to: String(d.to ?? "") },
+      };
     case "created_from_lead":
       return { key: "crm.event.createdFromLead" };
     case "lead_merged":

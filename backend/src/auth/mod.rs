@@ -32,6 +32,21 @@ pub const REFRESH_COOKIE_PATH: &str = "/api/v1/auth";
 /// this closes CSRF on refresh/logout.
 pub const CSRF_HEADER: &str = "x-csrf-protection";
 
+/// Set on a request authenticated with an API key (see
+/// `integrations::api_keys`). Such a request acts as the key's owner, only in
+/// the key's company, and only through company endpoints.
+#[derive(Debug, Clone, Copy)]
+pub struct ApiKeyGrant {
+    pub key_id: Uuid,
+    pub company_id: Uuid,
+    pub read_only: bool,
+}
+
+/// Marker the company extractor sets before authenticating, so an API key is
+/// accepted there and nowhere else.
+#[derive(Debug, Clone, Copy)]
+pub struct CompanyScoped;
+
 /// An authenticated request: valid access token bound to an active session.
 #[derive(Debug, Clone, Copy)]
 pub struct AuthUser {
@@ -44,6 +59,11 @@ impl FromRequestParts<AppState> for AuthUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         if let Some(user) = parts.extensions.get::<AuthUser>() {
+            if parts.extensions.get::<ApiKeyGrant>().is_some() && parts.extensions.get::<CompanyScoped>().is_none() {
+                return Err(AppError::Forbidden(
+                    "API keys work only with company data; sign in to manage your account".into(),
+                ));
+            }
             return Ok(*user);
         }
         let token = bearer(&parts.headers).ok_or(AppError::Unauthenticated)?;
@@ -77,7 +97,7 @@ pub async fn session_active(pool: &sqlx::PgPool, user: Uuid, sid: Uuid) -> Resul
     Ok(active == Some(true))
 }
 
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+pub fn bearer(headers: &HeaderMap) -> Option<&str> {
     let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = v.split_once(' ')?;
     scheme.eq_ignore_ascii_case("bearer").then_some(token.trim())

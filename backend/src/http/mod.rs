@@ -24,7 +24,7 @@ use tower_http::{
 
 use crate::{
     analytics, assistant, auth, automation, company, config::Config, crm, custom, documents, error::AppError, hr,
-    mail::Mailer, notify, rate_limit::RateLimiter, sales, storage::Storage, work,
+    integrations, mail::Mailer, notify, rate_limit::RateLimiter, sales, storage::Storage, work,
 };
 
 /// Shared state handed to every handler.
@@ -255,6 +255,29 @@ pub fn router(state: AppState) -> Router {
         .route("/notifications/preferences", get(notify::preferences).put(notify::save_preferences))
         .route("/notifications/{id}", delete(notify::dismiss))
         .route("/notifications/{id}/read", post(notify::mark_read))
+        .route("/api-keys", get(integrations::api_keys::list).post(integrations::api_keys::create))
+        .route("/api-keys/{id}/revoke", post(integrations::api_keys::revoke))
+        .route("/webhooks", get(integrations::webhooks::list).post(integrations::webhooks::create))
+        .route(
+            "/webhooks/{id}",
+            get(integrations::webhooks::get)
+                .patch(integrations::webhooks::update)
+                .delete(integrations::webhooks::delete),
+        )
+        .route("/webhooks/{id}/rotate-secret", post(integrations::webhooks::rotate_secret))
+        .route("/webhooks/{id}/test", post(integrations::webhooks::test))
+        .route("/webhooks/{id}/deliveries/{delivery_id}/redeliver", post(integrations::webhooks::redeliver))
+        .route("/messaging/providers", get(integrations::messaging::providers))
+        .route(
+            "/messaging/providers/{channel}",
+            put(integrations::messaging::save_provider).delete(integrations::messaging::delete_provider),
+        )
+        .route("/messaging/providers/{channel}/test", post(integrations::messaging::test_provider))
+        .route("/messages", get(integrations::messaging::list).post(integrations::messaging::send_message))
+        .route("/leads/export", get(integrations::exports::leads_csv))
+        .route("/customers/export", get(integrations::exports::customers_csv))
+        .route("/imports", get(integrations::imports::history))
+        .route("/imports/fields", get(integrations::imports::fields))
         // The normal body and time limits cover every route above ...
         .layer(RequestBodyLimitLayer::new(state.config.max_body_bytes))
         .layer(TimeoutLayer::with_status_code(
@@ -268,12 +291,16 @@ pub fn router(state: AppState) -> Router {
             StatusCode::REQUEST_TIMEOUT,
             assistant::ANSWER_TIMEOUT + Duration::from_secs(10),
         ))
-        // ... and uploads may be large and slow.
+        // ... and uploads and imports may be large and slow.
         .route("/documents", post(documents::upload))
         .route("/documents/{id}/versions", post(documents::add_version))
+        .route("/imports/parse", post(integrations::imports::parse))
+        .route("/imports", post(integrations::imports::run))
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(RequestBodyLimitLayer::new(state.config.max_upload_bytes))
-        .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(300)));
+        .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(300)))
+        // API keys turn into an authenticated person here, before any handler.
+        .layer(axum::middleware::from_fn_with_state(state.clone(), integrations::api_keys::authenticate));
 
     let api: Router = Router::new()
         .route("/health/live", get(health::live))

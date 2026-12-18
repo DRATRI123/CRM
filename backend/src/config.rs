@@ -68,6 +68,12 @@ pub struct Config {
     pub storage: StorageConfig,
     /// Largest accepted upload, in bytes.
     pub max_upload_bytes: usize,
+    /// Allow webhooks to private, loopback and link-local addresses (off in
+    /// production unless `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`).
+    pub webhooks_allow_private: bool,
+    /// Provider API bases (overridable for testing against a local double).
+    pub twilio_api_base: String,
+    pub whatsapp_api_base: String,
 }
 
 #[derive(Clone)]
@@ -225,6 +231,15 @@ impl Config {
             },
             storage: StorageConfig::from_env(environment)?,
             max_upload_bytes: parse("MAX_UPLOAD_BYTES", 25 * 1024 * 1024usize)?,
+            webhooks_allow_private: parse("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", environment != Environment::Production)?,
+            twilio_api_base: var("TWILIO_API_BASE")
+                .unwrap_or_else(|| "https://api.twilio.com".into())
+                .trim_end_matches('/')
+                .to_owned(),
+            whatsapp_api_base: var("WHATSAPP_API_BASE")
+                .unwrap_or_else(|| "https://graph.facebook.com/v21.0".into())
+                .trim_end_matches('/')
+                .to_owned(),
         };
         cfg.validate()?;
         Ok(cfg)
@@ -240,6 +255,9 @@ impl Config {
             }
             if self.smtp_url.is_none() {
                 bail!("SMTP_URL is required in production (password-reset mail)");
+            }
+            if !self.twilio_api_base.starts_with("https://") || !self.whatsapp_api_base.starts_with("https://") {
+                bail!("TWILIO_API_BASE and WHATSAPP_API_BASE must use https in production");
             }
             if self.database_url.contains("crm_owner") {
                 bail!("the API must not run with the migration/owner role in production (it bypasses RLS)");

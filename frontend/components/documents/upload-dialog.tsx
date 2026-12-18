@@ -14,7 +14,19 @@ import { ACCEPT, MAX_UPLOAD_BYTES, formatBytes, titleFromFile } from "@/lib/docu
 import { useI18n } from "@/lib/i18n";
 
 /** A drop zone that is also a button for the file picker. */
-export function DropZone({ file, onFile, compact = false }: { file: File | null; onFile: (f: File) => void; compact?: boolean }) {
+export function DropZone({
+  file,
+  onFile,
+  compact = false,
+  accept = ACCEPT,
+  hint,
+}: {
+  file: File | null;
+  onFile: (f: File) => void;
+  compact?: boolean;
+  accept?: string;
+  hint?: string;
+}) {
   const { t, locale } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -51,7 +63,7 @@ export function DropZone({ file, onFile, compact = false }: { file: File | null;
       <input
         ref={input}
         type="file"
-        accept={ACCEPT}
+        accept={accept}
         className="sr-only"
         tabIndex={-1}
         aria-label={t("doc.choose")}
@@ -61,7 +73,7 @@ export function DropZone({ file, onFile, compact = false }: { file: File | null;
           e.target.value = "";
         }}
       />
-      <p className="mt-2 text-[11.5px] text-ink-subtle">{t("doc.typesHint", { size: formatBytes(MAX_UPLOAD_BYTES, locale) })}</p>
+      <p className="mt-2 text-[11.5px] text-ink-subtle">{hint ?? t("doc.typesHint", { size: formatBytes(MAX_UPLOAD_BYTES, locale) })}</p>
     </div>
   );
 }

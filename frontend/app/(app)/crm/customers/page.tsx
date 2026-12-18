@@ -9,6 +9,7 @@ import { CustomListControls, CustomRowValues, useCustomListState } from "@/compo
 import { CustomerSheet } from "@/components/crm/customer-sheet";
 import { useMembers, useSources, useTagSuggestions } from "@/components/crm/hooks";
 import { Pager } from "@/components/crm/pager";
+import { ListTransferActions } from "@/components/integrations/list-actions";
 import { MemberAvatar } from "@/components/org/member-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,7 @@ function CustomersList() {
   const [sort, setSort] = useState("name");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const [transferError, setTransferError] = useState<string>();
 
   useEffect(() => {
     const h = setTimeout(() => setDebounced(q.trim()), 250);
@@ -73,14 +75,24 @@ function CustomersList() {
         title={t("nav.customers")}
         description={t("crm.customers.subtitle")}
         actions={
-          can("crm.customers.create") && (
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              <Plus className="size-4" aria-hidden />
-              {t("crm.customer.new")}
-            </Button>
-          )
+          <div className="flex flex-wrap gap-2">
+            {allowed && (
+              <ListTransferActions entity="customer" filters={{ q: debounced, status: status || "all", tag }} onError={setTransferError} />
+            )}
+            {can("crm.customers.create") && (
+              <Button variant="primary" onClick={() => setCreating(true)}>
+                <Plus className="size-4" aria-hidden />
+                {t("crm.customer.new")}
+              </Button>
+            )}
+          </div>
         }
       />
+      {transferError && (
+        <div className="mb-4">
+          <Alert tone="danger">{transferError}</Alert>
+        </div>
+      )}
       {!allowed ? (
         <Alert tone="info">{t("crm.noAccess")}</Alert>
       ) : (

@@ -116,6 +116,11 @@ async fn definition(ctx: &mut CompanyCtx, entity: &str) -> AppResult<Option<(Mod
     Ok(Some((m, fields)))
 }
 
+/// Active custom fields of a built-in record type, in layout order.
+pub async fn fields_of(ctx: &mut CompanyCtx, entity: &str) -> AppResult<Vec<crate::custom::Field>> {
+    Ok(definition(ctx, entity).await?.map(|(_, f)| f).unwrap_or_default())
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct EntitySummary {
     /// `lead`, `customer`, `opportunity` or `task`.

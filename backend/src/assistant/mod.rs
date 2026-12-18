@@ -275,6 +275,7 @@ async fn load(ctx: &mut CompanyCtx, id: Uuid) -> AppResult<Conversation> {
 #[utoipa::path(get, path = "/api/v1/assistant/status", tag = "assistant",
     responses((status = 200, body = Status)))]
 pub async fn status(State(state): State<AppState>, ctx: CompanyCtx) -> AppResult<Json<Status>> {
+    ctx.require_signed_in()?;
     ctx.principal.require(&AI_ASSISTANT_VIEW)?;
     let available = match state.config.intelligence {
         None => false,
@@ -291,6 +292,7 @@ pub async fn status(State(state): State<AppState>, ctx: CompanyCtx) -> AppResult
 #[utoipa::path(get, path = "/api/v1/assistant/conversations", tag = "assistant", params(ListQuery),
     responses((status = 200, body = Vec<Conversation>)))]
 pub async fn list(mut ctx: CompanyCtx, Query(q): Query<ListQuery>) -> AppResult<Json<Vec<Conversation>>> {
+    ctx.require_signed_in()?;
     ctx.principal.require(&AI_ASSISTANT_VIEW)?;
     let search = q.q.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let rows: Vec<(Uuid, String, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
@@ -310,6 +312,7 @@ pub async fn list(mut ctx: CompanyCtx, Query(q): Query<ListQuery>) -> AppResult<
 #[utoipa::path(get, path = "/api/v1/assistant/conversations/{id}", tag = "assistant",
     responses((status = 200, body = ConversationDetail), (status = 404)))]
 pub async fn get(mut ctx: CompanyCtx, Path(id): Path<Uuid>) -> AppResult<Json<ConversationDetail>> {
+    ctx.require_signed_in()?;
     ctx.principal.require(&AI_ASSISTANT_VIEW)?;
     let conversation = load(&mut ctx, id).await?;
     let rows: Vec<MessageRow> = sqlx::query_as(
@@ -330,6 +333,7 @@ pub async fn rename(
     Path(id): Path<Uuid>,
     Json(req): Json<RenameRequest>,
 ) -> AppResult<Json<Conversation>> {
+    ctx.require_signed_in()?;
     ctx.principal.require(&AI_ASSISTANT_VIEW)?;
     let title = clean_required("title", &req.title, 120)?;
     load(&mut ctx, id).await?;
@@ -348,6 +352,7 @@ pub async fn rename(
 #[utoipa::path(delete, path = "/api/v1/assistant/conversations/{id}", tag = "assistant",
     responses((status = 204), (status = 404)))]
 pub async fn delete(mut ctx: CompanyCtx, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+    ctx.require_signed_in()?;
     ctx.principal.require(&AI_ASSISTANT_VIEW)?;
     load(&mut ctx, id).await?;
     // Questions can be sensitive: remove the messages outright.
@@ -404,6 +409,7 @@ pub async fn ask(
     mut ctx: CompanyCtx,
     Json(req): Json<AskRequest>,
 ) -> AppResult<Json<AskResponse>> {
+    ctx.require_signed_in()?;
     ctx.principal.require(&AI_ASSISTANT_VIEW)?;
     let text = clean_required("text", &req.text, MAX_QUESTION_CHARS)?;
     let locale = match clean_optional("locale", req.locale.as_deref().unwrap_or(""), 5)?.as_deref() {

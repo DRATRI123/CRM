@@ -283,6 +283,8 @@ pub struct Pass {
     pub emails: usize,
     pub reminders: usize,
     pub objects_removed: usize,
+    pub webhooks: usize,
+    pub messages: usize,
 }
 
 type Claimed = (Uuid, Uuid, String, String, String, Option<String>, Option<String>);
@@ -319,6 +321,7 @@ pub async fn deliver_emails(state: &AppState) -> anyhow::Result<usize> {
 pub async fn housekeeping(state: &AppState) -> anyhow::Result<Pass> {
     let reminders: i32 = sqlx::query_scalar("SELECT app_queue_document_reminders()").fetch_one(&state.pool).await?;
     sqlx::query("SELECT app_prune_notifications()").execute(&state.pool).await?;
+    sqlx::query("SELECT app_prune_webhook_deliveries()").execute(&state.pool).await?;
     let keys: Vec<String> =
         sqlx::query_scalar("SELECT storage_key FROM app_claim_storage_trash(200)").fetch_all(&state.pool).await?;
     let mut removed = 0;
@@ -328,17 +331,20 @@ pub async fn housekeeping(state: &AppState) -> anyhow::Result<Pass> {
             Err(e) => tracing::warn!(error = %e, "removing a deleted file from storage"),
         }
     }
-    Ok(Pass { emails: 0, reminders: reminders as usize, objects_removed: removed })
+    Ok(Pass { emails: 0, reminders: reminders as usize, objects_removed: removed, webhooks: 0, messages: 0 })
 }
 
 /// One full pass (tests and the worker).
 pub async fn run_once(state: &AppState) -> anyhow::Result<Pass> {
     let mut pass = housekeeping(state).await?;
     pass.emails = deliver_emails(state).await?;
+    pass.webhooks = crate::integrations::webhooks::deliver(state).await?;
+    pass.messages = crate::integrations::messaging::deliver(state).await?;
     Ok(pass)
 }
 
-/// Emails every few seconds; housekeeping every ten minutes.
+/// Outboxes (emails, webhooks, messages) every few seconds; housekeeping
+/// every ten minutes.
 pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         tracing::info!("notification worker started");
@@ -352,13 +358,21 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
                 }
                 last_housekeeping = Some(std::time::Instant::now());
             }
-            match deliver_emails(&state).await {
-                Ok(n) if n > 0 => continue,
-                Ok(_) => tokio::time::sleep(Duration::from_secs(5)).await,
-                Err(e) => {
-                    tracing::warn!(error = %e, "notification emails");
-                    tokio::time::sleep(Duration::from_secs(15)).await;
+            // Outboxes: notification emails, webhook deliveries, SMS / WhatsApp.
+            let (emails, hooks, messages) = tokio::join!(
+                deliver_emails(&state),
+                crate::integrations::webhooks::deliver(&state),
+                crate::integrations::messaging::deliver(&state),
+            );
+            let mut busy = false;
+            for (what, r) in [("notification emails", emails), ("webhooks", hooks), ("messages", messages)] {
+                match r {
+                    Ok(n) => busy |= n > 0,
+                    Err(e) => tracing::warn!(error = %e, "{what}"),
                 }
+            }
+            if !busy {
+                tokio::time::sleep(Duration::from_secs(2)).await;
             }
         }
     })

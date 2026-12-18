@@ -12,6 +12,7 @@ import { OwnerSelect } from "@/components/crm/owner-select";
 import { Timeline } from "@/components/crm/timeline";
 import { AddressFields } from "@/components/org/address-fields";
 import { RecordDocuments } from "@/components/documents/document-row";
+import { RecordMessages } from "@/components/integrations/record-messages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -227,6 +228,7 @@ function CustomerView({ id }: { id: string }) {
   const { members, nameOf } = useMembers();
   const tags = useTagSuggestions();
   const [editing, setEditing] = useState(false);
+  const [timelineVersion, setTimelineVersion] = useState(0);
   const [contact, setContact] = useState<{ value: Contact | null } | null>(null);
   const [address, setAddress] = useState<{ value: CustomerAddress | null } | null>(null);
   const [removing, setRemoving] = useState<{ kind: "contact" | "address" | "customer"; id: string; name: string } | null>(null);
@@ -407,6 +409,7 @@ function CustomerView({ id }: { id: string }) {
 
           <CustomFieldsCard entity="customer" record={c} />
           <RecordDocuments recordType="customer" recordId={c.id} />
+          <RecordMessages recordType="customer" recordId={c.id} onSent={() => setTimelineVersion((v) => v + 1)} />
 
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3">
@@ -496,7 +499,7 @@ function CustomerView({ id }: { id: string }) {
             )}
           </Card>
         </div>
-        <Timeline customerId={c.id} canLog nameOf={nameOf} onChanged={() => void reload()} />
+        <Timeline customerId={c.id} version={timelineVersion} canLog nameOf={nameOf} onChanged={() => void reload()} />
       </div>
 
       <CustomerSheet open={editing} customer={c} onClose={() => setEditing(false)} onSaved={(d) => setData(() => d)} sources={sources.data ?? []} members={members} tagSuggestions={tags} />

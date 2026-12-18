@@ -27,7 +27,7 @@ describe("documents", () => {
   });
 
   it("formats sizes and titles", () => {
-    expect(formatBytes(512, "en")).toBe("512 byte");
+    expect(formatBytes(512, "en")).toBe("512 bytes");
     expect(formatBytes(1536, "en")).toBe("1.5 kB");
     expect(formatBytes(25 * 1024 * 1024, "en")).toBe("25 MB");
     expect(titleFromFile("GST_certificate_2026.pdf")).toBe("GST certificate 2026");

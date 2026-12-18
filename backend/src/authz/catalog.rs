@@ -167,6 +167,14 @@ permissions! {
     DOCUMENTS_FILES_CREATE     = ("documents", "files", create,     "Upload documents and new versions", false),
     DOCUMENTS_FILES_EDIT       = ("documents", "files", edit,       "Rename documents and change their category or expiry", false),
     DOCUMENTS_FILES_DELETE     = ("documents", "files", delete,     "Delete documents", false),
+    INTEGRATIONS_API_KEYS_CREATE = ("integrations", "api_keys", create, "Create personal API keys", true),
+    INTEGRATIONS_API_KEYS_MANAGE = ("integrations", "api_keys", manage, "See and revoke everyone's API keys", true),
+    INTEGRATIONS_WEBHOOKS_MANAGE = ("integrations", "webhooks", manage, "Manage webhooks that send company data to other systems", true),
+    INTEGRATIONS_PROVIDERS_CONFIGURE = ("integrations", "providers", configure, "Connect SMS and WhatsApp providers", true),
+    INTEGRATIONS_MESSAGES_CREATE = ("integrations", "messages", create, "Send SMS and WhatsApp messages to leads and customers", false),
+    CRM_IMPORTS_CREATE         = ("crm", "imports", create,         "Import leads and customers from CSV or Excel files", false),
+    CRM_LEADS_EXPORT           = ("crm", "leads", export,           "Export leads to CSV", true),
+    CRM_CUSTOMERS_EXPORT       = ("crm", "customers", export,       "Export customers to CSV", true),
 }
 
 /// Look up a permission by its key.

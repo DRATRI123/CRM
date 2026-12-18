@@ -9,6 +9,7 @@ import { CustomListControls, CustomRowValues, useCustomListState } from "@/compo
 import { useMembers, useSources, useTagSuggestions } from "@/components/crm/hooks";
 import { LeadSheet } from "@/components/crm/lead-sheet";
 import { Pager } from "@/components/crm/pager";
+import { ListTransferActions } from "@/components/integrations/list-actions";
 import { ScoreRing } from "@/components/crm/score";
 import { MemberAvatar } from "@/components/org/member-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +44,7 @@ export default function LeadsPage() {
   const [debounced, setDebounced] = useState("");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const [transferError, setTransferError] = useState<string>();
   const cl = useCustomListState("lead");
 
   useEffect(() => {
@@ -82,14 +84,24 @@ export default function LeadsPage() {
         title={t("nav.leads")}
         description={t("crm.leads.subtitle")}
         actions={
-          can("crm.leads.create") && (
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              <Plus className="size-4" aria-hidden />
-              {t("crm.lead.new")}
-            </Button>
-          )
+          <div className="flex flex-wrap gap-2">
+            {allowed && (
+              <ListTransferActions entity="lead" filters={{ q: debounced, status: status || (view === "all" ? "all" : "open"), tag }} onError={setTransferError} />
+            )}
+            {can("crm.leads.create") && (
+              <Button variant="primary" onClick={() => setCreating(true)}>
+                <Plus className="size-4" aria-hidden />
+                {t("crm.lead.new")}
+              </Button>
+            )}
+          </div>
         }
       />
+      {transferError && (
+        <div className="mb-4">
+          <Alert tone="danger">{transferError}</Alert>
+        </div>
+      )}
       {!allowed ? (
         <Alert tone="info">{t("crm.noAccess")}</Alert>
       ) : (

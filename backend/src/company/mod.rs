@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::{self, AuditEvent},
-    auth::AuthUser,
+    auth::{ApiKeyGrant, AuthUser, CompanyScoped},
     authz::{Principal, load_principal},
     db::{TenantContext, TenantTx},
     error::AppError,
@@ -38,28 +38,55 @@ pub struct CompanyCtx {
     pub user: AuthUser,
     pub principal: Principal,
     pub tx: TenantTx,
+    /// The API key the request was made with, if any.
+    pub api_key: Option<Uuid>,
 }
 
 impl FromRequestParts<AppState> for CompanyCtx {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        parts.extensions.insert(CompanyScoped);
         let user = AuthUser::from_request_parts(parts, state).await?;
-        let company_id = parts
-            .headers
-            .get(COMPANY_HEADER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| Uuid::parse_str(s.trim()).ok())
-            .ok_or_else(|| AppError::BadRequest("the X-Company-Id header must name a company".into()))?;
+        let grant = parts.extensions.get::<ApiKeyGrant>().copied();
+        let named = match parts.headers.get(COMPANY_HEADER) {
+            Some(v) => Some(
+                v.to_str()
+                    .ok()
+                    .and_then(|s| Uuid::parse_str(s.trim()).ok())
+                    .ok_or_else(|| AppError::BadRequest("the X-Company-Id header must name a company".into()))?,
+            ),
+            None => None,
+        };
+        // An API key is bound to one company; the header is then optional.
+        let company_id = match (named, grant) {
+            (Some(c), Some(g)) if c != g.company_id => {
+                return Err(AppError::Forbidden("this API key belongs to another company".into()));
+            }
+            (Some(c), _) => c,
+            (None, Some(g)) => g.company_id,
+            (None, None) => {
+                return Err(AppError::BadRequest("the X-Company-Id header must name a company".into()));
+            }
+        };
         let mut tx = TenantTx::begin(&state.pool, TenantContext::new(user.user_id, company_id)).await?;
         let principal = load_principal(tx.conn(), user.user_id, company_id).await?;
-        Ok(Self { user, principal, tx })
+        Ok(Self { user, principal, tx, api_key: grant.map(|g| g.key_id) })
     }
 }
 
 impl CompanyCtx {
     pub fn company_id(&self) -> Uuid {
         self.principal.company_id
+    }
+
+    /// Refuse requests made with an API key: managing keys, webhooks and
+    /// providers, and the assistant, need a signed-in person.
+    pub fn require_signed_in(&self) -> Result<(), AppError> {
+        match self.api_key {
+            Some(_) => Err(AppError::Forbidden("this needs a signed-in person; API keys cannot do it".into())),
+            None => Ok(()),
+        }
     }
 
     /// Record an audit event for this company, in this transaction.
@@ -75,7 +102,13 @@ impl CompanyCtx {
             .company(self.principal.company_id)
             .by_user(self.user.user_id)
             .resource(resource_id)
-            .changes(changes)
+            .changes(match (self.api_key, changes) {
+                (Some(k), Value::Object(mut m)) => {
+                    m.insert("via_api_key".into(), json!(k));
+                    Value::Object(m)
+                }
+                (_, c) => c,
+            })
             .request(meta.request_id.clone(), meta.ip, meta.user_agent.clone());
         audit::record(self.tx.conn(), &event).await?;
         Ok(())

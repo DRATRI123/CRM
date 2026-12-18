@@ -27,6 +27,7 @@ pub mod documents;
 pub mod error;
 pub mod hr;
 pub mod http;
+pub mod integrations;
 pub mod internal_auth;
 pub mod mail;
 pub mod notify;

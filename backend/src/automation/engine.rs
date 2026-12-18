@@ -65,7 +65,7 @@ pub async fn run_due(state: &AppState, limit: i32) -> anyhow::Result<usize> {
 async fn ctx_for(state: &AppState, company: Uuid, user: Uuid) -> AppResult<CompanyCtx> {
     let mut tx = TenantTx::begin(&state.pool, TenantContext::new(user, company)).await?;
     let principal = load_principal(tx.conn(), user, company).await?;
-    Ok(CompanyCtx { user: AuthUser { user_id: user, session_id: Uuid::nil() }, principal, tx })
+    Ok(CompanyCtx { user: AuthUser { user_id: user, session_id: Uuid::nil() }, principal, tx, api_key: None })
 }
 
 #[derive(sqlx::FromRow)]

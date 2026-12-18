@@ -62,6 +62,23 @@ cd services/intelligence && .venv/bin/pytest && .venv/bin/ruff check .
 cd frontend && npm test && npm run build
 ```
 
+## Using the API from scripts
+
+Create a key under **Integrations → API keys** (shown once), then send it as a bearer token. The key knows its company, so `X-Company-Id` is optional; it acts with your permissions only, and read-only keys refuse writes. Every endpoint is described at `/api/openapi.json`.
+
+```python
+import requests
+
+API = "http://localhost:8080/api/v1"
+s = requests.Session()
+s.headers["Authorization"] = "Bearer crm_…"
+
+leads = s.get(f"{API}/leads", params={"status": "all", "per_page": 100}).json()["data"]
+csv_bytes = s.get(f"{API}/customers/export", params={"status": "active"}).content
+```
+
+Webhooks post JSON with `X-Ledger-Event`, `X-Ledger-Delivery` and `X-Ledger-Signature: t=<unix>,v1=<hex>`, where `v1` is HMAC-SHA256 of `"<t>.<raw body>"` with the endpoint's signing secret; reject timestamps older than a few minutes. Answer with any 2xx within 10 seconds; failures are retried for about a day.
+
 ## Configuration
 
 | Variable | Service | Default |
@@ -89,5 +106,7 @@ cd frontend && npm test && npm run build
 | `INTELLIGENCE_ASSISTANT_MODEL`, `INTELLIGENCE_ASSISTANT_EFFORT`, `INTELLIGENCE_ASSISTANT_MAX_ROUNDS` | intelligence | `claude-opus-5-5`, `medium`, `8` |
 | `STORAGE_BACKEND` | api | `fs` (files under `STORAGE_DIR`, default `./data/files`; required in production) or `s3` |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | api | for `s3`: any S3-compatible store (AWS, MinIO, R2), path-style; https in production; region `us-east-1` |
-| `MAX_UPLOAD_BYTES` | api | `26214400` (25 MB) per document upload |
+| `MAX_UPLOAD_BYTES` | api | `26214400` (25 MB) per document upload or import file |
+| `WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | api | `true` outside production, `false` in production: lets webhooks target http and private addresses (local testing only) |
+| `TWILIO_API_BASE`, `WHATSAPP_API_BASE` | api | `https://api.twilio.com`, `https://graph.facebook.com/v21.0`; override only for a sandbox (https in production) |
 | `NEXT_PUBLIC_API_URL` | web | `http://localhost:8080` |

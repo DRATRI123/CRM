@@ -417,8 +417,9 @@ pub fn changed_keys(changes: &Map<String, Value>) -> Vec<String> {
     out
 }
 
-/// Queue runs of the active workflows listening for this event. Call inside
-/// the transaction that makes the change, after the change.
+/// Queue runs of the active workflows listening for this event, and
+/// deliveries for webhooks subscribed to it. Call inside the transaction
+/// that makes the change, after the change.
 pub async fn emit(
     ctx: &mut CompanyCtx,
     entity: &str,
@@ -435,10 +436,15 @@ pub async fn emit(
     .bind(event)
     .fetch_all(ctx.tx.conn())
     .await?;
-    if wfs.is_empty() {
+    let hook_event = format!("{entity}.{event}");
+    let hooked = crate::integrations::webhooks::listening(ctx, &hook_event).await?;
+    if wfs.is_empty() && !hooked {
         return Ok(());
     }
     let Some(payload) = snapshot(ctx, entity, record_id).await? else { return Ok(()) };
+    if hooked {
+        crate::integrations::webhooks::enqueue(ctx, &hook_event, record_id, &payload).await?;
+    }
     for (wid, vid, def) in wfs {
         let Ok(def) = serde_json::from_value::<Definition>(def) else { continue };
         if let Some(f) = &def.trigger.field
