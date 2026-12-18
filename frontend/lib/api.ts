@@ -60,6 +60,8 @@ export type RequestOptions = {
   csrf?: boolean;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
+  /** `blob` returns the raw body (downloads such as CSV exports). */
+  responseType?: "json" | "blob";
 };
 
 export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -84,6 +86,7 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
   }
   if (!res.ok) throw await parseError(res);
   if (res.status === 204 || res.status === 202) return undefined as T;
+  if (opts.responseType === "blob") return (await res.blob()) as T;
   return (await res.json()) as T;
 }
 
@@ -1187,3 +1190,100 @@ export type Approval = {
   my_turn: boolean;
 };
 export type ApprovalPage = { data: Approval[]; total: number; page: number; per_page: number; waiting_for_me: number; can_view_all: boolean };
+
+/* ---- Analytics & dashboards (Phase 9) ---- */
+
+export type MeasureKind = "count" | "money" | "number" | "percent";
+export type Viz = "kpi" | "line" | "column" | "bar" | "donut" | "funnel" | "table" | "forecast";
+export type RangePreset =
+  | "today"
+  | "yesterday"
+  | "last_7_days"
+  | "last_30_days"
+  | "last_90_days"
+  | "this_week"
+  | "this_month"
+  | "last_month"
+  | "this_quarter"
+  | "last_quarter"
+  | "this_year"
+  | "last_year"
+  | "last_12_months"
+  | "next_30_days"
+  | "all_time"
+  | "custom";
+export type AnalyticsFilter = { dim: string; op?: "is" | "is_not"; value: string | null };
+export type Spec = {
+  source: string;
+  measure: string;
+  date_field?: string | null;
+  range: { preset: RangePreset; from?: string | null; to?: string | null };
+  group_by?: string | null;
+  filters: AnalyticsFilter[];
+  limit?: number | null;
+  compare: boolean;
+};
+export type SourceInfo = {
+  key: string;
+  record: string;
+  measures: { key: string; kind: MeasureKind; additive: boolean }[];
+  dims: { key: string; kind: "enum" | "ref" | "text"; values: string[]; person: boolean }[];
+  dates: string[];
+};
+export type AnalyticsPoint = { key: string | null; label: string | null; value: string | null };
+export type QueryResult = {
+  kind: MeasureKind;
+  currency: string | null;
+  from: string | null;
+  to: string | null;
+  total: string | null;
+  previous: string | null;
+  previous_from: string | null;
+  previous_to: string | null;
+  group_by: string | null;
+  points: AnalyticsPoint[];
+  other: string | null;
+  record: string;
+};
+export type DrillRow = { id: string; title: string | null; person: string | null; date: string | null; value: string | null };
+export type DrillPage = { record: string; kind: MeasureKind; data: DrillRow[]; total: number; page: number; per_page: number };
+export type ForecastPoint = { key: string; value: number; lower: number; upper: number };
+export type Forecast = {
+  kind: MeasureKind;
+  currency: string | null;
+  history: AnalyticsPoint[];
+  forecast: ForecastPoint[];
+  method: string;
+  mape: number | null;
+};
+export type Dashboard = {
+  id: string;
+  name: string;
+  description: string | null;
+  owner_user_id: string;
+  owner_name: string | null;
+  is_shared: boolean;
+  is_home: boolean;
+  widget_count: number;
+  updated_at: string;
+  version: number;
+  can_edit: boolean;
+};
+export type DashboardWidget = {
+  id: string;
+  title: string;
+  viz: Viz;
+  spec: Spec;
+  position: number;
+  width: 3 | 4 | 6 | 8 | 12;
+  height: 1 | 2 | 3;
+  version: number;
+  available: boolean;
+};
+export type DashboardDetail = Dashboard & { widgets: DashboardWidget[] };
+export type DashboardList = {
+  data: Dashboard[];
+  home_id: string | null;
+  can_share: boolean;
+  templates: { key: string; widgets: number }[];
+};

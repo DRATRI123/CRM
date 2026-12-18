@@ -9,6 +9,7 @@ use crate::{
 };
 
 use super::{health, meta};
+use crate::analytics::{self as an, catalog as an_cat, dashboards as dash, forecast as fc};
 use crate::auth::{account, mfa, routes as auth_routes, session};
 use crate::automation::{self, approvals, runs as wf_runs, workflows as wf};
 use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
@@ -100,6 +101,9 @@ impl Modify for BearerAuth {
         wf::list, wf::get, wf::create, wf::update, wf::publish, wf::activate, wf::delete, wf::test, wf::runs,
         wf_runs::get, wf_runs::retry, wf_runs::cancel,
         approvals::list, approvals::count, approvals::get, approvals::decide,
+        an::catalog_list, an::query, an::drill, an::export, fc::forecast,
+        dash::list, dash::get, dash::create, dash::update, dash::delete, dash::set_home, dash::home,
+        dash::add_widget, dash::update_widget, dash::delete_widget, dash::layout,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -167,6 +171,12 @@ impl Modify for BearerAuth {
         wf::CreateWorkflow, wf::UpdateWorkflow, wf::VersionRef, wf::SetActive, wf::TestRun, wf::TestResult,
         wf::Run, wf::RunPage, wf_runs::RunDetail, wf_runs::StepLog,
         approvals::Approval, approvals::Approver, approvals::ApprovalPage, approvals::Decide, approvals::ApprovalCount,
+        an::Spec, an::RangeSpec, an::Filter, an::Point, an::QueryResult, an::DrillRequest, an::DrillRow,
+        an::DrillPage, an::ExportRequest, an_cat::Kind, an_cat::DimKind, an_cat::SourceInfo, an_cat::MeasureInfo,
+        an_cat::DimInfo, fc::ForecastRequest, fc::ForecastPoint, fc::Forecast,
+        dash::Dashboard, dash::Widget, dash::DashboardDetail, dash::TemplateInfo, dash::DashboardList,
+        dash::CreateDashboard, dash::UpdateDashboard, dash::WidgetInput, dash::UpdateWidget, dash::LayoutItem,
+        dash::Layout,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),
@@ -181,6 +191,7 @@ impl Modify for BearerAuth {
         (name = "work", description = "Projects, milestones, tasks, dependencies, checklists, comments and time tracking"),
         (name = "custom", description = "No-code modules: fields, forms, records and saved views"),
         (name = "automation", description = "Workflows: triggers, conditions, steps, versions and run logs"),
+        (name = "analytics", description = "Widget queries, drill-down, exports, forecasts and dashboards"),
     )
 )]
 pub struct ApiDoc;

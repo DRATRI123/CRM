@@ -216,13 +216,18 @@ pub async fn create(
     loggable_task(&mut ctx, req.task_id).await?;
     check_minutes(req.minutes)?;
     let note = clean_optional("note", req.note.as_deref().unwrap_or(""), 500)?;
-    let started = match (req.started_at, req.date) {
-        (Some(s), _) => s,
-        (None, Some(d)) => d.and_time(NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default()).and_utc(),
+    // A date-only entry is judged by the company's calendar day, not by a
+    // made-up clock time, so today's work can be logged at any hour.
+    let (started, future) = match (req.started_at, req.date) {
+        (Some(s), _) => (s, s + Duration::minutes(i64::from(req.minutes)) > Utc::now() + Duration::minutes(5)),
+        (None, Some(d)) => (
+            d.and_time(NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default()).and_utc(),
+            d > crate::sales::today(&mut ctx).await?,
+        ),
         (None, None) => return Err(invalid("date", "is required")),
     };
     let ended = started + Duration::minutes(i64::from(req.minutes));
-    if ended > Utc::now() + Duration::minutes(5) {
+    if future {
         return Err(invalid("date", "time cannot be logged in the future"));
     }
     let id: Uuid = sqlx::query_scalar(

@@ -82,5 +82,6 @@ cd frontend && npm test && npm run build
 | `ACCESS_TOKEN_TTL_SECS`, `SESSION_TTL_DAYS` | api | `900`, `30` |
 | `MAX_FAILED_LOGINS`, `LOCKOUT_MINUTES` | api | `5`, `15` |
 | `ALLOW_SIGNUP`, `SECURE_COOKIES`, `TRUST_PROXY` | api | `true`, `false` (forced on in production), `false` |
-| `INTELLIGENCE_INTERNAL_SECRET` | intelligence | required, ≥ 32 chars |
+| `INTELLIGENCE_INTERNAL_SECRET` | intelligence, api | required by the service, ≥ 32 chars; the api uses the same value to sign internal calls |
+| `INTELLIGENCE_URL` | api | unset → forecasts answer 503 with a clear message; e.g. `http://localhost:8090` |
 | `NEXT_PUBLIC_API_URL` | web | `http://localhost:8080` |

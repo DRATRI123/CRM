@@ -62,6 +62,16 @@ pub struct Config {
     pub public_web_url: String,
     /// Trust `X-Forwarded-For` (only when running behind a known reverse proxy).
     pub trust_proxy: bool,
+    /// Intelligence service (forecasting, AI). Optional: features that need it report it as unavailable.
+    pub intelligence: Option<IntelligenceConfig>,
+}
+
+#[derive(Clone)]
+pub struct IntelligenceConfig {
+    /// Base URL, e.g. `http://intelligence:8000`.
+    pub url: String,
+    /// Shared HMAC secret (`INTELLIGENCE_INTERNAL_SECRET`, same value as the service's).
+    pub secret: Vec<u8>,
 }
 
 #[derive(Clone)]
@@ -95,6 +105,7 @@ impl std::fmt::Debug for Config {
             .field("smtp_url", &self.smtp_url.as_ref().map(|_| "<redacted>"))
             .field("public_web_url", &self.public_web_url)
             .field("allow_signup", &self.auth.allow_signup)
+            .field("intelligence_url", &self.intelligence.as_ref().map(|i| i.url.as_str()))
             .finish()
     }
 }
@@ -142,6 +153,19 @@ impl Config {
             mail_from: var("MAIL_FROM").unwrap_or_else(|| "Ledger <no-reply@localhost>".into()),
             public_web_url: var("PUBLIC_WEB_URL").unwrap_or_else(|| "http://localhost:3000".into()),
             trust_proxy: parse("TRUST_PROXY", false)?,
+            intelligence: match (var("INTELLIGENCE_URL"), var("INTELLIGENCE_INTERNAL_SECRET")) {
+                (None, _) => None,
+                (Some(_), None) => bail!("INTELLIGENCE_INTERNAL_SECRET is required with INTELLIGENCE_URL"),
+                (Some(url), Some(secret)) => {
+                    if secret.len() < 32 {
+                        bail!("INTELLIGENCE_INTERNAL_SECRET must be at least 32 characters");
+                    }
+                    if !(url.starts_with("http://") || url.starts_with("https://")) {
+                        bail!("INTELLIGENCE_URL must be an http(s) URL");
+                    }
+                    Some(IntelligenceConfig { url: url.trim_end_matches('/').to_owned(), secret: secret.into_bytes() })
+                }
+            },
         };
         cfg.validate()?;
         Ok(cfg)

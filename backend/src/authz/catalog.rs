@@ -160,6 +160,8 @@ permissions! {
     CUSTOM_VIEWS_SHARE         = ("custom",  "views",       share,     "Share saved views with everyone in the company", false),
     AUTOMATION_WORKFLOWS_VIEW  = ("automation", "workflows", view,    "See workflows and their run history", false),
     AUTOMATION_WORKFLOWS_MANAGE = ("automation", "workflows", manage, "Build, publish, pause and retry workflows", true),
+    ANALYTICS_DASHBOARDS_VIEW  = ("analytics", "dashboards", view,   "Use dashboards and build private ones", false),
+    ANALYTICS_DASHBOARDS_SHARE = ("analytics", "dashboards", share,  "Publish dashboards to the whole company", false),
 }
 
 /// Look up a permission by its key.

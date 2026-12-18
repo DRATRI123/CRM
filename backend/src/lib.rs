@@ -11,6 +11,7 @@
 //! * [`internal_auth`] HMAC signing for calls to the Python service
 //! * [`error`]     error type and JSON envelope
 
+pub mod analytics;
 pub mod audit;
 pub mod auth;
 pub mod authz;

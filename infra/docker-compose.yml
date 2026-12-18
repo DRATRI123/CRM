@@ -53,6 +53,8 @@ services:
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY}
       REDIS_URL: redis://redis:6379
       PUBLIC_WEB_URL: http://localhost:3000
+      INTELLIGENCE_URL: http://intelligence:8090
+      INTELLIGENCE_INTERNAL_SECRET: ${INTELLIGENCE_INTERNAL_SECRET:?set in .env}
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       migrate: { condition: service_completed_successfully }

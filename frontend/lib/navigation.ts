@@ -1,5 +1,6 @@
 import {
   Activity,
+  PieChart,
   Stamp,
   Zap,
   Blocks,
@@ -59,6 +60,7 @@ export const navigation: NavSection[] = [
     label: "nav.section.workspace",
     items: [
       { href: "/", label: "nav.overview", icon: LayoutDashboard, keywords: ["home", "dashboard", "overview", "companies"] },
+      { href: "/dashboards", label: "nav.dashboards", icon: PieChart, keywords: ["dashboards", "analytics", "reports", "charts", "kpi", "forecast", "bi"], permission: "analytics.dashboards.view" },
       { href: "/approvals", label: "nav.approvals", icon: Stamp, keywords: ["approvals", "approve", "reject", "inbox", "sign off"] },
     ],
   },
@@ -164,6 +166,7 @@ const DETAIL_PARENTS: Record<string, string> = {
   "/modules/build": "/modules",
   "/automation/workflow": "/automation",
   "/automation/run": "/automation",
+  "/dashboards/view": "/dashboards",
 };
 
 /** Longest-prefix match so /account/security does not also highlight /account. */

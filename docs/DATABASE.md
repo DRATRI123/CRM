@@ -173,11 +173,25 @@ Approvals are a workflow step (`request_approval`) rather than separate definiti
 
 Approval moves the run on to the next step; rejection or expiry ends the run as succeeded with a skipped step log saying who rejected (with the comment) or that it expired. Approvers are emailed when it is their turn. The inbox (`/approvals?box=mine|decided|all`) needs no permission for one's own requests; `all` needs `automation.workflows.view`.
 
+## Implemented (Phase 9 — analytics & dashboards)
+
+Reports never take SQL from clients. `src/analytics/catalog.rs` is a fixed catalog of sources (leads, customers, opportunities, quotations, sales orders, tasks, leave), each with its permission, scope columns, measures, dimensions and date fields; a request only names keys from it, and every value is a bound parameter. Every query runs in the caller's tenant transaction under RLS **and** the caller's permission scope (`app_scope_permits`), so the same widget shows each viewer only what they may see. Money measures count only rows in the company currency, and the response says which currency that is.
+
+| Object | Purpose |
+|---|---|
+| `dashboards` | Name, description, `owner_user_id`, `is_shared`, `version`, soft delete. Private dashboards are visible to their owner only; shared ones to everyone with `analytics.dashboards.view`, editable by the owner and holders of `analytics.dashboards.share`. Sharing shares the layout, never the numbers. |
+| `dashboard_widgets` | `title`, `viz` (kpi, line, column, bar, donut, funnel, table, forecast), the query `spec` (jsonb, validated against the catalog and the viz on every write), `position`, `width` (3/4/6/8/12 of 12 columns), `height` (1–3), `version`. At most 40 per dashboard. |
+| `dashboard_homes` | `(company_id, user_id)` → the dashboard a person opens first. Removed for others when a dashboard is unshared or deleted. |
+
+Drill-down returns the records behind any number (paged, with `count(*) OVER()`); exports are CSV (UTF-8 BOM, formula-safe cells, ≤ 10 000 rows) and are audited as `analytics.exported`. Forecasts send complete monthly history to the intelligence service over the signed internal channel (Holt's damped trend with a fitted grid; 95 % range and back-tested error).
+
+Permissions: `analytics.dashboards.view` (admins, managers, employees) and `analytics.dashboards.share` (admins, managers). Each source additionally needs its own view permission (for example leave needs `hr.leave.view`).
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 9–11 | `dashboards`, `dashboard_widgets`, `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
+| 10–11 | `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
 
 ## Retention
 

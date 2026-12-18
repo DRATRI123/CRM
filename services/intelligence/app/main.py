@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __doc__ as service_doc
 from .config import get_settings
+from .forecast import ForecastRequest, ForecastResponse, forecast
 from .internal_auth import require_internal_signature
 
 VERSION = "0.1.0"
@@ -79,6 +80,11 @@ def create_app() -> FastAPI:
     async def ping() -> dict[str, str]:
         """Round-trip check used by the core API to verify signing configuration."""
         return {"status": "ok", "service": "intelligence", "version": VERSION}
+
+    @internal.post("/forecast", tags=["internal"], response_model=ForecastResponse)
+    async def forecast_series(req: ForecastRequest) -> ForecastResponse:
+        """Project a monthly series forward with prediction intervals."""
+        return forecast(req.series, req.horizon)
 
     app.include_router(internal)
     return app

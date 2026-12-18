@@ -22,8 +22,8 @@ use tower_http::{
 };
 
 use crate::{
-    auth, automation, company, config::Config, crm, custom, error::AppError, hr, mail::Mailer, rate_limit::RateLimiter,
-    sales, work,
+    analytics, auth, automation, company, config::Config, crm, custom, error::AppError, hr, mail::Mailer,
+    rate_limit::RateLimiter, sales, work,
 };
 
 /// Shared state handed to every handler.
@@ -214,7 +214,25 @@ pub fn router(state: AppState) -> Router {
         .route("/approvals", get(automation::approvals::list))
         .route("/approvals/count", get(automation::approvals::count))
         .route("/approvals/{id}", get(automation::approvals::get))
-        .route("/approvals/{id}/decide", post(automation::approvals::decide));
+        .route("/approvals/{id}/decide", post(automation::approvals::decide))
+        .route("/analytics/catalog", get(analytics::catalog_list))
+        .route("/analytics/query", post(analytics::query))
+        .route("/analytics/drill", post(analytics::drill))
+        .route("/analytics/export", post(analytics::export))
+        .route("/analytics/forecast", post(analytics::forecast::forecast))
+        .route("/dashboards", get(analytics::dashboards::list).post(analytics::dashboards::create))
+        .route("/dashboards/home", get(analytics::dashboards::home))
+        .route(
+            "/dashboards/{id}",
+            get(analytics::dashboards::get).patch(analytics::dashboards::update).delete(analytics::dashboards::delete),
+        )
+        .route("/dashboards/{id}/home", put(analytics::dashboards::set_home))
+        .route("/dashboards/{id}/layout", put(analytics::dashboards::layout))
+        .route("/dashboards/{id}/widgets", post(analytics::dashboards::add_widget))
+        .route(
+            "/dashboards/{id}/widgets/{widget_id}",
+            patch(analytics::dashboards::update_widget).delete(analytics::dashboards::delete_widget),
+        );
 
     Router::new()
         .route("/health/live", get(health::live))

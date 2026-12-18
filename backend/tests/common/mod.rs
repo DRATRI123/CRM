@@ -179,7 +179,9 @@ impl TestApp {
         Res {
             status: parts.status,
             headers: parts.headers,
-            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            body: serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+                if bytes.is_empty() { Value::Null } else { Value::String(String::from_utf8_lossy(&bytes).into_owned()) }
+            }),
         }
     }
 
