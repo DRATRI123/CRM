@@ -95,7 +95,7 @@ pub async fn open(
             && !approvers.contains(&u)
         {
             let active: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM company_memberships WHERE user_id = $1 AND status = 'active')",
+                "SELECT EXISTS (SELECT 1 FROM company_memberships WHERE user_id = $1 AND status = 'active' AND company_id = app_current_company())",
             )
             .bind(u)
             .fetch_one(ctx.tx.conn())

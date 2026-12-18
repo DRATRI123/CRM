@@ -22,7 +22,6 @@ fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .timeout(StdDuration::from_secs(15))
             .connect_timeout(StdDuration::from_secs(3))
             // Internal service on the private network: never via an outbound proxy.
             .no_proxy()
@@ -33,6 +32,11 @@ fn client() -> &'static reqwest::Client {
 
 /// POST a signed JSON request to the intelligence service.
 pub async fn call(state: &AppState, path: &str, body: &Value) -> AppResult<Value> {
+    call_with_timeout(state, path, body, StdDuration::from_secs(15)).await
+}
+
+/// [`call`] with its own time limit (the assistant can take a minute or two).
+pub async fn call_with_timeout(state: &AppState, path: &str, body: &Value, timeout: StdDuration) -> AppResult<Value> {
     let Some(cfg) = state.config.intelligence.as_ref() else {
         return Err(AppError::Unavailable("the intelligence service is not configured".into()));
     };
@@ -41,6 +45,7 @@ pub async fn call(state: &AppState, path: &str, body: &Value) -> AppResult<Value
     let sig = internal_auth::sign(&cfg.secret, ts, "POST", path, &bytes);
     let res = client()
         .post(format!("{}{path}", cfg.url))
+        .timeout(timeout)
         .header("content-type", "application/json")
         .header(internal_auth::TIMESTAMP_HEADER, ts.to_string())
         .header(internal_auth::SIGNATURE_HEADER, sig)

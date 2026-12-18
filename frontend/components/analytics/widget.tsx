@@ -65,7 +65,9 @@ export function MenuItem({ icon: Icon, children, onClick, danger }: { icon: type
   );
 }
 
-type Loaded = { kind: "query"; q: QueryResult } | { kind: "forecast"; f: Forecast };
+/** A widget's data: a query result or a forecast. */
+export type WidgetData = { kind: "query"; q: QueryResult } | { kind: "forecast"; f: Forecast };
+type Loaded = WidgetData;
 
 /** Fetches and draws one widget's data. */
 export function useWidgetData(spec: Spec, viz: Viz, enabled = true) {
@@ -96,6 +98,7 @@ export function WidgetBody({
   source,
   asTable,
   onPick,
+  snapshot,
 }: {
   spec: Spec;
   viz: Viz;
@@ -103,9 +106,12 @@ export function WidgetBody({
   source?: SourceInfo;
   asTable?: boolean;
   onPick?: (d: Datum | null) => void;
+  /** Draw these numbers instead of fetching (e.g. what an answer was based on). */
+  snapshot?: WidgetData;
 }) {
   const { t, locale } = useI18n();
-  const res = useWidgetData(spec, viz);
+  const live = useWidgetData(spec, viz, !snapshot);
+  const res: { data?: WidgetData | null; error?: unknown } = snapshot ? { data: snapshot } : live;
   if (res.error) {
     const unavailable = res.error instanceof ApiError && res.error.status === 503;
     return (

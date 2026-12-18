@@ -12,6 +12,7 @@
 //! * [`error`]     error type and JSON envelope
 
 pub mod analytics;
+pub mod assistant;
 pub mod audit;
 pub mod auth;
 pub mod authz;

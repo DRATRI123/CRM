@@ -10,8 +10,9 @@ use std::{sync::Arc, time::Duration};
 
 use axum::{
     Router,
+    extract::State,
     http::{HeaderName, HeaderValue, Method, StatusCode, header},
-    routing::{delete, get, patch, post, put},
+    routing::{any, delete, get, patch, post, put},
 };
 use sqlx::PgPool;
 use tower_http::{
@@ -22,7 +23,7 @@ use tower_http::{
 };
 
 use crate::{
-    analytics, auth, automation, company, config::Config, crm, custom, error::AppError, hr, mail::Mailer,
+    analytics, assistant, auth, automation, company, config::Config, crm, custom, error::AppError, hr, mail::Mailer,
     rate_limit::RateLimiter, sales, work,
 };
 
@@ -232,9 +233,23 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/dashboards/{id}/widgets/{widget_id}",
             patch(analytics::dashboards::update_widget).delete(analytics::dashboards::delete_widget),
-        );
+        )
+        .route("/assistant/status", get(assistant::status))
+        .route("/assistant/conversations", get(assistant::list))
+        .route("/assistant/conversations/{id}", get(assistant::get).patch(assistant::rename).delete(assistant::delete))
+        // The normal time limit covers every route above ...
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(state.config.request_timeout_secs),
+        ))
+        // ... while an answer may take several read-only lookups.
+        .route("/assistant/messages", post(assistant::ask))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            assistant::ANSWER_TIMEOUT + Duration::from_secs(10),
+        ));
 
-    Router::new()
+    let api: Router = Router::new()
         .route("/health/live", get(health::live))
         .route("/health/ready", get(health::ready))
         .route("/api/openapi.json", get(openapi::spec))
@@ -242,15 +257,29 @@ pub fn router(state: AppState) -> Router {
         .fallback(|| async { AppError::NotFound })
         // Router::layer wraps one at a time; the last added runs first (outermost).
         .layer(RequestBodyLimitLayer::new(state.config.max_body_bytes))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            Duration::from_secs(state.config.request_timeout_secs),
-        ))
         .layer(cors)
         .layer(axum::middleware::from_fn(middleware::security_headers))
         .layer(axum::middleware::from_fn(middleware::request_context))
         .layer(SetSensitiveRequestHeadersLayer::new([header::AUTHORIZATION, header::COOKIE]))
+        .with_state(state.clone());
+
+    // The intelligence service reads on a user's behalf through the same
+    // handlers (see `assistant::delegated`), so it gets the same checks.
+    let inner = api.clone();
+    Router::new()
+        .route(
+            "/internal/v1/delegated/{*rest}",
+            any(move |State(st): State<AppState>, req: axum::extract::Request| {
+                let api = inner.clone();
+                async move { assistant::delegated(st, api, req).await }
+            }),
+        )
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(state.config.request_timeout_secs),
+        ))
         .with_state(state)
+        .merge(api)
 }
 
 fn cors_layer(config: &Config) -> CorsLayer {

@@ -362,7 +362,7 @@ fn person(v: Option<&str>, payload: &Value) -> Option<Uuid> {
 }
 
 async fn is_member(ctx: &mut CompanyCtx, user: Uuid) -> AppResult<bool> {
-    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM company_memberships WHERE user_id = $1 AND status = 'active')")
+    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM company_memberships WHERE user_id = $1 AND status = 'active' AND company_id = app_current_company())")
         .bind(user)
         .fetch_one(ctx.tx.conn())
         .await?)

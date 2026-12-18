@@ -10,6 +10,7 @@ use crate::{
 
 use super::{health, meta};
 use crate::analytics::{self as an, catalog as an_cat, dashboards as dash, forecast as fc};
+use crate::assistant as ai;
 use crate::auth::{account, mfa, routes as auth_routes, session};
 use crate::automation::{self, approvals, runs as wf_runs, workflows as wf};
 use crate::company::{audit_log, branches, departments, invitations, members, profile, provision, roles};
@@ -104,6 +105,7 @@ impl Modify for BearerAuth {
         an::catalog_list, an::query, an::drill, an::export, fc::forecast,
         dash::list, dash::get, dash::create, dash::update, dash::delete, dash::set_home, dash::home,
         dash::add_widget, dash::update_widget, dash::delete_widget, dash::layout,
+        ai::status, ai::list, ai::get, ai::rename, ai::delete, ai::ask,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -177,6 +179,8 @@ impl Modify for BearerAuth {
         dash::Dashboard, dash::Widget, dash::DashboardDetail, dash::TemplateInfo, dash::DashboardList,
         dash::CreateDashboard, dash::UpdateDashboard, dash::WidgetInput, dash::UpdateWidget, dash::LayoutItem,
         dash::Layout,
+        ai::Conversation, ai::Message, ai::ConversationDetail, ai::Status, ai::AskRequest, ai::AskResponse,
+        ai::RenameRequest,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),
@@ -192,6 +196,7 @@ impl Modify for BearerAuth {
         (name = "custom", description = "No-code modules: fields, forms, records and saved views"),
         (name = "automation", description = "Workflows: triggers, conditions, steps, versions and run logs"),
         (name = "analytics", description = "Widget queries, drill-down, exports, forecasts and dashboards"),
+        (name = "assistant", description = "Private AI conversations; answers use only data the asker can already see"),
     )
 )]
 pub struct ApiDoc;

@@ -52,24 +52,29 @@ impl FromRequestParts<AppState> for AuthUser {
         let sid = claims.sid.ok_or(AppError::Unauthenticated)?;
 
         // Revocation is immediate: the session must still be active.
-        let mut tx = TenantTx::begin(&state.pool, TenantContext::user_only(claims.sub)).await?;
-        let active: Option<bool> = sqlx::query_scalar(
-            "SELECT s.status = 'active' AND s.expires_at > now() AND u.status = 'active'
-               FROM sessions s JOIN users u ON u.id = s.user_id
-              WHERE s.id = $1 AND s.user_id = $2",
-        )
-        .bind(sid)
-        .bind(claims.sub)
-        .fetch_optional(tx.conn())
-        .await?;
-        tx.commit().await?;
-        if active != Some(true) {
+        if !session_active(&state.pool, claims.sub, sid).await? {
             return Err(AppError::Unauthorized("session has ended; sign in again".into()));
         }
         let user = AuthUser { user_id: claims.sub, session_id: sid };
         parts.extensions.insert(user);
         Ok(user)
     }
+}
+
+/// True while the session is active and unexpired and its user is active.
+pub async fn session_active(pool: &sqlx::PgPool, user: Uuid, sid: Uuid) -> Result<bool, AppError> {
+    let mut tx = TenantTx::begin(pool, TenantContext::user_only(user)).await?;
+    let active: Option<bool> = sqlx::query_scalar(
+        "SELECT s.status = 'active' AND s.expires_at > now() AND u.status = 'active'
+           FROM sessions s JOIN users u ON u.id = s.user_id
+          WHERE s.id = $1 AND s.user_id = $2",
+    )
+    .bind(sid)
+    .bind(user)
+    .fetch_optional(tx.conn())
+    .await?;
+    tx.commit().await?;
+    Ok(active == Some(true))
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {

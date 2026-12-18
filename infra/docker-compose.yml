@@ -65,6 +65,8 @@ services:
     environment:
       INTELLIGENCE_ENV: development
       INTELLIGENCE_INTERNAL_SECRET: ${INTELLIGENCE_INTERNAL_SECRET:?set in .env}
+      INTELLIGENCE_CORE_API_URL: http://api:8080
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports: ["127.0.0.1:8090:8090"]
 
   web:

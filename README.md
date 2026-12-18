@@ -84,4 +84,7 @@ cd frontend && npm test && npm run build
 | `ALLOW_SIGNUP`, `SECURE_COOKIES`, `TRUST_PROXY` | api | `true`, `false` (forced on in production), `false` |
 | `INTELLIGENCE_INTERNAL_SECRET` | intelligence, api | required by the service, ≥ 32 chars; the api uses the same value to sign internal calls |
 | `INTELLIGENCE_URL` | api | unset → forecasts answer 503 with a clear message; e.g. `http://localhost:8090` |
+| `ANTHROPIC_API_KEY` | intelligence | unset → the assistant page explains it is off; everything else works |
+| `INTELLIGENCE_CORE_API_URL` | intelligence | `http://127.0.0.1:8080` — where assistant tools call the core API back |
+| `INTELLIGENCE_ASSISTANT_MODEL`, `INTELLIGENCE_ASSISTANT_EFFORT`, `INTELLIGENCE_ASSISTANT_MAX_ROUNDS` | intelligence | `claude-opus-5-5`, `medium`, `8` |
 | `NEXT_PUBLIC_API_URL` | web | `http://localhost:8080` |

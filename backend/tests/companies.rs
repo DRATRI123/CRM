@@ -399,6 +399,7 @@ async fn nobody_assigns_more_than_they_hold() {
         "custom.records.create",
         "custom.records.edit",
         "analytics.dashboards.view",
+        "ai.assistant.view",
     ] {
         sqlx::query(
             "INSERT INTO role_permissions (company_id, role_id, permission_key, scope) VALUES ($1, $2, $3, 'company')",
@@ -669,4 +670,55 @@ async fn organisation_structure_rules() {
         call(&app, Method::PATCH, "/api/v1/company", &owner, co, Some(json!({"version": 2, "brand_color": "green"})))
             .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// Someone who owns two companies must not have one company's membership
+/// count towards the other (regression: RLS showed a user's own memberships
+/// of every company, even inside one company's context).
+#[tokio::test]
+async fn owning_two_companies_keeps_them_apart() {
+    let Some(app) = common::app().await else { return };
+    let (_, owner, _) = app.signup(PW).await;
+    let a = new_company(&app, &owner, "Amla Exports").await;
+    let b = new_company(&app, &owner, "Bael Botanicals").await;
+    let owner_a =
+        get(&app, "/api/v1/company/access", &owner, a).await.body["membership_id"].as_str().unwrap().to_owned();
+
+    // Still the sole owner of A, although also an owner of B.
+    let r = call(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/members/{owner_a}"),
+        &owner,
+        a,
+        Some(json!({"version": 1, "is_owner": false})),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+
+    // Records are placed in the branch of the company they belong to.
+    for co in [a, b] {
+        let r = call(&app, Method::POST, "/api/v1/leads", &owner, co, Some(json!({"full_name": "Neem Clinic"}))).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+        let branch: Uuid = sqlx::query_scalar("SELECT branch_id FROM leads WHERE id = $1::uuid")
+            .bind(r.body["id"].as_str().unwrap())
+            .fetch_one(&app.db.owner)
+            .await
+            .unwrap();
+        let owner_of: Uuid = sqlx::query_scalar("SELECT company_id FROM branches WHERE id = $1")
+            .bind(branch)
+            .fetch_one(&app.db.owner)
+            .await
+            .unwrap();
+        assert_eq!(owner_of, co);
+    }
+
+    // Each company's member list holds only its own people.
+    for co in [a, b] {
+        let r = get(&app, "/api/v1/members", &owner, co).await;
+        assert_eq!(r.body["data"].as_array().map(Vec::len).unwrap_or_else(|| r.body.as_array().unwrap().len()), 1);
+    }
+    // The switcher (no company in context) still lists both.
+    let me = app.get("/api/v1/me", &owner).await;
+    assert_eq!(me.body["companies"].as_array().unwrap().len(), 2);
 }

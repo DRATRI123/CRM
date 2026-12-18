@@ -220,7 +220,8 @@ pub async fn owner_placement(
     user_id: Uuid,
 ) -> AppResult<(Option<Uuid>, Option<Uuid>)> {
     let row: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-        "SELECT branch_id, department_id FROM company_memberships WHERE user_id = $1 AND status = 'active'",
+        "SELECT branch_id, department_id FROM company_memberships
+          WHERE user_id = $1 AND status = 'active' AND company_id = app_current_company()",
     )
     .bind(user_id)
     .fetch_optional(ctx.tx.conn())

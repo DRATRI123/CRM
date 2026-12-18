@@ -187,11 +187,24 @@ Drill-down returns the records behind any number (paged, with `count(*) OVER()`)
 
 Permissions: `analytics.dashboards.view` (admins, managers, employees) and `analytics.dashboards.share` (admins, managers). Each source additionally needs its own view permission (for example leave needs `hr.leave.view`).
 
+## Implemented (Phase 10 — AI assistant)
+
+| Object | Purpose |
+|---|---|
+| `assistant_conversations` | `user_id`, `title` (1–120), timestamps, soft delete. RLS policy `own_conversations`: the company **and** `user_id = app_current_user()`, so not even owners or admins can read another person's questions. |
+| `assistant_messages` | `role` (user, assistant), `content` (≤ 40 000), `artifacts` (charts: the validated analytics spec and its result at answer time), `tools` (name and ok/refused per lookup), `outcome` (complete, refused, truncated, failed), token counts. Policy `own_messages` follows the conversation's owner. Deleting a conversation removes its messages. |
+
+The assistant never reads tables itself. Each tool call from the intelligence service comes back to `/internal/v1/delegated/{path}` with an HMAC-signed request (timestamp within 5 minutes, path and query included) and a delegation JWT (`kind: delegation`, user, session, company, 5-minute TTL). The core checks the signature, the token and that the session is still active, accepts only listed read paths, forces `X-Company-Id` from the token and replays the request through the public router, so the person's permissions, scopes and RLS apply exactly as in their browser. The audit log records `assistant.asked` with the outcome and tool names only.
+
+Migration `…015_membership_visibility` replaces the `memberships` policy: with a company set, only that company's memberships are visible (before, a person's own memberships in other companies were too, which let a lead be placed in another company's branch and confused owner and manager checks). Explicit `company_id = app_current_company()` filters were added to the same checks.
+
+Permission: `ai.assistant.view` (admins, managers, employees).
+
 ## Planned entities by phase
 
 | Phase | Tables |
 |---|---|
-| 10–11 | `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
+| 11 | `notifications`, `notification_preferences`, `documents`, `document_versions`, `integrations`, `api_keys`, `webhooks`, `webhook_deliveries`, `idempotency_keys` |
 
 ## Retention
 

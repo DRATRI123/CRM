@@ -1,6 +1,7 @@
 import {
   Activity,
   PieChart,
+  Sparkles,
   Stamp,
   Zap,
   Blocks,
@@ -60,6 +61,7 @@ export const navigation: NavSection[] = [
     label: "nav.section.workspace",
     items: [
       { href: "/", label: "nav.overview", icon: LayoutDashboard, keywords: ["home", "dashboard", "overview", "companies"] },
+      { href: "/assistant", label: "nav.assistant", icon: Sparkles, keywords: ["assistant", "ai", "ask", "question", "chat", "report", "summary", "insights"], permission: "ai.assistant.view" },
       { href: "/dashboards", label: "nav.dashboards", icon: PieChart, keywords: ["dashboards", "analytics", "reports", "charts", "kpi", "forecast", "bi"], permission: "analytics.dashboards.view" },
       { href: "/approvals", label: "nav.approvals", icon: Stamp, keywords: ["approvals", "approve", "reject", "inbox", "sign off"] },
     ],

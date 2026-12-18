@@ -529,7 +529,7 @@ pub(crate) async fn build_data(
         let ok: bool = match (f.field_type.as_str(), o.target.as_deref()) {
             ("user", _) => {
                 sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM company_memberships WHERE user_id = $1 AND status = 'active')",
+                    "SELECT EXISTS (SELECT 1 FROM company_memberships WHERE user_id = $1 AND status = 'active' AND company_id = app_current_company())",
                 )
                 .bind(id)
                 .fetch_one(ctx.tx.conn())

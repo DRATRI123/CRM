@@ -13,7 +13,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __doc__ as service_doc
-from .config import get_settings
+from .assistant import ChatRequest, ChatResponse, answer
+from .config import assistant_credentials_present, get_settings
+from .core_client import CoreClient
 from .forecast import ForecastRequest, ForecastResponse, forecast
 from .internal_auth import require_internal_signature
 
@@ -26,10 +28,12 @@ _CODES = {
     403: "forbidden",
     404: "not_found",
     422: "validation_failed",
+    503: "unavailable",
 }
 
 
-def create_app() -> FastAPI:
+def create_app(messages_api=None, core_transport=None) -> FastAPI:
+    """Build the app. Tests may pass a stand-in model API and core transport."""
     settings = get_settings()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -85,6 +89,47 @@ def create_app() -> FastAPI:
     async def forecast_series(req: ForecastRequest) -> ForecastResponse:
         """Project a monthly series forward with prediction intervals."""
         return forecast(req.series, req.horizon)
+
+    def model_api():
+        if messages_api is not None:
+            return messages_api
+        if not assistant_credentials_present():
+            return None
+        # Imported lazily: the forecast endpoints do not need the SDK.
+        from anthropic import AsyncAnthropic
+
+        if not hasattr(app.state, "anthropic"):
+            app.state.anthropic = AsyncAnthropic(timeout=120.0)
+        return app.state.anthropic.beta.messages
+
+    @internal.post("/assistant/status", tags=["internal"])
+    async def assistant_status() -> dict[str, bool]:
+        """Whether the assistant can answer (a model credential is configured)."""
+        return {"available": model_api() is not None}
+
+    @internal.post("/assistant/chat", tags=["internal"], response_model=ChatResponse)
+    async def assistant_chat(req: ChatRequest) -> ChatResponse:
+        """Answer one question, reading data only as the asking user."""
+        api = model_api()
+        if api is None:
+            raise StarletteHTTPException(503, "the assistant has no model credential configured")
+        core = CoreClient(
+            settings.core_api_url,
+            settings.internal_secret.get_secret_value().encode(),
+            req.delegation_token,
+            transport=core_transport,
+        )
+        try:
+            return await answer(
+                req,
+                api,
+                core,
+                model=settings.assistant_model,
+                effort=settings.assistant_effort,
+                max_rounds=settings.assistant_max_rounds,
+            )
+        finally:
+            await core.aclose()
 
     app.include_router(internal)
     return app

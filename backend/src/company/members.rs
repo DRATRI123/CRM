@@ -158,7 +158,8 @@ pub struct UpdateMember {
 
 async fn other_active_owner_exists(ctx: &mut CompanyCtx, except: Uuid) -> AppResult<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM company_memberships WHERE is_owner AND status = 'active' AND id <> $1)",
+        "SELECT EXISTS (SELECT 1 FROM company_memberships
+                  WHERE company_id = app_current_company() AND is_owner AND status = 'active' AND id <> $1)",
     )
     .bind(except)
     .fetch_one(ctx.tx.conn())

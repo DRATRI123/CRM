@@ -162,6 +162,7 @@ permissions! {
     AUTOMATION_WORKFLOWS_MANAGE = ("automation", "workflows", manage, "Build, publish, pause and retry workflows", true),
     ANALYTICS_DASHBOARDS_VIEW  = ("analytics", "dashboards", view,   "Use dashboards and build private ones", false),
     ANALYTICS_DASHBOARDS_SHARE = ("analytics", "dashboards", share,  "Publish dashboards to the whole company", false),
+    AI_ASSISTANT_VIEW          = ("ai", "assistant", view,           "Ask the AI assistant about data you can already see", false),
 }
 
 /// Look up a permission by its key.

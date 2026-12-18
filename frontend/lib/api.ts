@@ -1287,3 +1287,26 @@ export type DashboardList = {
   can_share: boolean;
   templates: { key: string; widgets: number }[];
 };
+
+// --- AI assistant -----------------------------------------------------------
+
+export type AssistantConversation = { id: string; title: string; created_at: string; updated_at: string };
+
+/** A chart an answer was built from: the query and the numbers at the time. */
+export type AssistantArtifact =
+  | { kind: "metric"; title: string | null; spec: Spec; result: QueryResult }
+  | { kind: "forecast"; title: string | null; spec: Spec; result: Forecast };
+
+export type AssistantMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  artifacts: AssistantArtifact[];
+  tools: { name: string; ok: boolean }[];
+  outcome: "complete" | "refused" | "truncated" | "failed";
+  created_at: string;
+};
+
+export type AssistantDetail = AssistantConversation & { messages: AssistantMessage[] };
+
+export type AssistantAnswer = { conversation: AssistantConversation; question: AssistantMessage; answer: AssistantMessage };
