@@ -31,6 +31,7 @@ pub mod integrations;
 pub mod internal_auth;
 pub mod mail;
 pub mod notify;
+pub mod ops;
 pub mod rate_limit;
 pub mod sales;
 pub mod storage;

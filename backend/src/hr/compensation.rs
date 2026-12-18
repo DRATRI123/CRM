@@ -19,7 +19,6 @@ use crate::{
     auth::invalid,
     authz::catalog::{HR_SALARY_EDIT, HR_SALARY_VIEW},
     company::{CompanyCtx, clean_optional},
-    crypto,
     error::{AppError, AppResult},
     http::{AppState, client::ClientMeta},
 };
@@ -68,7 +67,7 @@ pub fn clean_amount(raw: &str) -> AppResult<String> {
     Ok(out)
 }
 
-type SealedRow = (Uuid, NaiveDate, Vec<u8>, Option<String>, DateTime<Utc>);
+type SealedRow = (Uuid, NaiveDate, Vec<u8>, String, Option<String>, DateTime<Utc>);
 
 /// Salary history, newest first.
 #[utoipa::path(get, path = "/api/v1/employees/{id}/compensation", tag = "hr", security(("bearer" = [])),
@@ -84,7 +83,7 @@ pub async fn list(
         return Err(AppError::Forbidden("`hr.salary.view` does not cover this person".into()));
     }
     let rows: Vec<SealedRow> = sqlx::query_as(
-        "SELECT c.id, c.effective_from, c.ciphertext, u.full_name, c.created_at
+        "SELECT c.id, c.effective_from, c.ciphertext, c.key_id, u.full_name, c.created_at
            FROM employee_compensation c LEFT JOIN users u ON u.id = c.recorded_by
           WHERE c.membership_id = $1
           ORDER BY c.effective_from DESC, c.created_at DESC",
@@ -92,11 +91,11 @@ pub async fn list(
     .bind(id)
     .fetch_all(ctx.tx.conn())
     .await?;
-    let key = &state.config.auth.data_key;
+    let auth = &state.config.auth;
     let out = rows
         .into_iter()
-        .map(|(id, effective_from, blob, recorded_by_name, created_at)| {
-            let plain = crypto::decrypt(key, &blob)?;
+        .map(|(id, effective_from, blob, key_id, recorded_by_name, created_at)| {
+            let plain = auth.open(Some(&key_id), &blob)?;
             let s: Sealed = serde_json::from_slice(&plain).map_err(anyhow::Error::from)?;
             Ok(Compensation {
                 id,
@@ -157,7 +156,7 @@ pub async fn create(
     let note = clean_optional("note", req.note.as_deref().unwrap_or(""), 300)?;
     let sealed = Sealed { amount, currency, frequency: req.frequency.clone(), note };
     let plain = serde_json::to_vec(&sealed).map_err(anyhow::Error::from)?;
-    let blob = crypto::encrypt(&state.config.auth.data_key, &plain);
+    let blob = state.config.auth.seal(&plain);
     let (cid, created_at): (Uuid, DateTime<Utc>) = sqlx::query_as(
         "INSERT INTO employee_compensation (company_id, membership_id, effective_from, ciphertext, key_id, recorded_by)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, created_at",

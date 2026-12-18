@@ -19,7 +19,8 @@ import { timeZones } from "@/lib/org";
 import { useResource } from "@/lib/use-resource";
 
 type TextKey = "name" | "legal_name" | "registration_number" | "tax_id" | "email" | "phone" | "website" | "logo_url";
-type Form = Record<TextKey, string> & { brand_color: string; timezone: string; currency: string; locale: string; address: Address };
+type Form = Record<TextKey, string> & { brand_color: string; timezone: string; currency: string; locale: string; address: Address; audit_retention_days: number };
+const RETENTION_YEARS = [1, 2, 3, 5, 7, 10];
 const SWATCHES = ["#0F6E5F", "#D9731A", "#3F5BA9", "#8A4FA3", "#A8493B", "#2D7F94", "#1F2937"];
 
 function toForm(p: CompanyProfile): Form {
@@ -37,6 +38,7 @@ function toForm(p: CompanyProfile): Form {
     currency: p.currency,
     locale: p.locale,
     address: p.address,
+    audit_retention_days: p.audit_retention_days,
   };
 }
 
@@ -188,6 +190,41 @@ export default function CompanySettingsPage() {
         <CardBody className="pt-5">
           <AddressFields idPrefix="c" disabled={!editable} value={form.address} onChange={(address) => setForm((f) => f && { ...f, address })} />
           {errors.fields.address && <p className="mt-2 text-[12.5px] text-danger">{errors.fields.address}</p>}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>{t("settings.records")}</CardTitle>
+            <CardDescription>{t("settings.recordsHint")}</CardDescription>
+          </div>
+        </CardHeader>
+        <CardBody className="grid gap-5 sm:grid-cols-3">
+          <Field
+            label={t("settings.auditRetention")}
+            htmlFor="c-retention"
+            hint={t("settings.auditRetentionHint")}
+            error={fieldMessage(t("settings.auditRetention"), errors.fields.audit_retention_days)}
+          >
+            <Select
+              id="c-retention"
+              value={String(form.audit_retention_days)}
+              onChange={(e) => {
+                setSaved(false);
+                const days = Number(e.target.value);
+                setForm((f) => f && { ...f, audit_retention_days: days });
+              }}
+              disabled={!editable}
+            >
+              {!RETENTION_YEARS.some((y) => y * 365 === form.audit_retention_days) && (
+                <option value={form.audit_retention_days}>{t("settings.retentionDays", { n: form.audit_retention_days })}</option>
+              )}
+              {RETENTION_YEARS.map((y) => (
+                <option key={y} value={y * 365}>{y === 1 ? t("settings.retentionYear") : t("settings.retentionYears", { n: y })}</option>
+              ))}
+            </Select>
+          </Field>
         </CardBody>
       </Card>
 

@@ -322,6 +322,12 @@ pub async fn housekeeping(state: &AppState) -> anyhow::Result<Pass> {
     let reminders: i32 = sqlx::query_scalar("SELECT app_queue_document_reminders()").fetch_one(&state.pool).await?;
     sqlx::query("SELECT app_prune_notifications()").execute(&state.pool).await?;
     sqlx::query("SELECT app_prune_webhook_deliveries()").execute(&state.pool).await?;
+    // Next months' audit partitions exist before they are needed; old
+    // entries go once past each company's retention.
+    sqlx::query("SELECT app_ensure_audit_partitions(3)").execute(&state.pool).await?;
+    sqlx::query("SELECT app_prune_audit_logs()").execute(&state.pool).await?;
+    sqlx::query("SELECT app_prune_idempotency_keys()").execute(&state.pool).await?;
+    sqlx::query("SELECT * FROM app_prune_operational_logs()").execute(&state.pool).await?;
     let keys: Vec<String> =
         sqlx::query_scalar("SELECT storage_key FROM app_claim_storage_trash(200)").fetch_all(&state.pool).await?;
     let mut removed = 0;

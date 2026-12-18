@@ -34,13 +34,15 @@ pub struct CompanyProfile {
     pub locale: String,
     #[schema(value_type = Object)]
     pub address: Value,
+    /// Days audit entries are kept (365–3650).
+    pub audit_retention_days: i32,
     pub status: String,
     pub created_at: DateTime<Utc>,
     pub version: i32,
 }
 
 const SELECT: &str = "SELECT id, name, legal_name, slug, registration_number, tax_id, email, phone, website,
-        logo_url, brand_color, timezone, currency::text AS currency, locale, address, status, created_at, version
+        logo_url, brand_color, timezone, currency::text AS currency, locale, address, audit_retention_days, status, created_at, version
    FROM companies WHERE id = $1";
 
 /// The active company's profile.
@@ -75,6 +77,8 @@ pub struct UpdateCompany {
     pub locale: Option<String>,
     #[schema(value_type = Option<Object>)]
     pub address: Option<Value>,
+    /// Days audit entries are kept, 365–3650.
+    pub audit_retention_days: Option<i32>,
 }
 
 fn clean_url(field: &str, v: &str) -> AppResult<Option<String>> {
@@ -155,11 +159,17 @@ pub async fn update(
     if let Some(v) = &req.address {
         next.address = clean_address(v)?;
     }
+    if let Some(v) = req.audit_retention_days {
+        if !(365..=3650).contains(&v) {
+            return Err(invalid("audit_retention_days", "must be between 365 and 3650 days"));
+        }
+        next.audit_retention_days = v;
+    }
 
     let updated = sqlx::query(
         "UPDATE companies SET name = $2, legal_name = $3, registration_number = $4, tax_id = $5, email = $6,
                 phone = $7, website = $8, logo_url = $9, brand_color = $10, timezone = $11, currency = $12,
-                locale = $13, address = $14
+                locale = $13, address = $14, audit_retention_days = $16
           WHERE id = $1 AND version = $15",
     )
     .bind(id)
@@ -177,6 +187,7 @@ pub async fn update(
     .bind(&next.locale)
     .bind(&next.address)
     .bind(req.version)
+    .bind(next.audit_retention_days)
     .execute(ctx.tx.conn())
     .await?;
     if updated.rows_affected() == 0 {
@@ -197,6 +208,7 @@ pub async fn update(
     diff(&mut changes, "currency", json!(cur.currency), json!(next.currency));
     diff(&mut changes, "locale", json!(cur.locale), json!(next.locale));
     diff(&mut changes, "address", cur.address.clone(), next.address.clone());
+    diff(&mut changes, "audit_retention_days", json!(cur.audit_retention_days), json!(next.audit_retention_days));
     if !changes.is_empty() {
         ctx.audit(&meta, "company.profile.updated", "company", id, Value::Object(changes)).await?;
     }

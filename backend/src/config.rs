@@ -74,6 +74,9 @@ pub struct Config {
     /// Provider API bases (overridable for testing against a local double).
     pub twilio_api_base: String,
     pub whatsapp_api_base: String,
+    /// Bearer token for `/metrics` (`METRICS_TOKEN`, >= 24 chars). Unset:
+    /// open in development, not served in production.
+    pub metrics_token: Option<String>,
 }
 
 #[derive(Clone)]
@@ -143,6 +146,9 @@ pub struct AuthConfig {
     /// AES-256 key for sensitive columns (TOTP secrets, later salaries/API keys).
     pub data_key: [u8; 32],
     pub data_key_id: String,
+    /// Retired keys still accepted for decryption until `crm-api rotate-keys`
+    /// has re-encrypted everything (`DATA_ENCRYPTION_PREVIOUS_KEYS`).
+    pub previous_keys: Vec<(String, [u8; 32])>,
     pub access_ttl_secs: i64,
     pub session_ttl_days: i64,
     pub allow_signup: bool,
@@ -169,6 +175,7 @@ impl std::fmt::Debug for Config {
             .field("allow_signup", &self.auth.allow_signup)
             .field("intelligence_url", &self.intelligence.as_ref().map(|i| i.url.as_str()))
             .field("storage", &self.storage)
+            .field("metrics_token", &self.metrics_token.as_ref().map(|_| "<redacted>"))
             .finish()
     }
 }
@@ -240,6 +247,10 @@ impl Config {
                 .unwrap_or_else(|| "https://graph.facebook.com/v21.0".into())
                 .trim_end_matches('/')
                 .to_owned(),
+            metrics_token: match var("METRICS_TOKEN") {
+                Some(t) if t.len() < 24 => bail!("METRICS_TOKEN must be at least 24 characters"),
+                t => t,
+            },
         };
         cfg.validate()?;
         Ok(cfg)
@@ -270,7 +281,56 @@ impl Config {
     }
 }
 
+fn check_key_id(id: &str) -> anyhow::Result<()> {
+    if id.is_empty() || id.len() > 32 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        bail!("encryption key ids are 1-32 letters, digits, '_' or '-' (got `{id}`)");
+    }
+    Ok(())
+}
+
+/// `id:base64,id:base64` → retired keys, in order.
+pub fn parse_previous_keys(raw: &str) -> anyhow::Result<Vec<(String, [u8; 32])>> {
+    use base64::Engine;
+    let mut out: Vec<(String, [u8; 32])> = Vec::new();
+    for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let (id, b64) = item.split_once(':').context("DATA_ENCRYPTION_PREVIOUS_KEYS entries are `id:base64key`")?;
+        check_key_id(id)?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .with_context(|| format!("previous key `{id}` must be base64"))?;
+        let key: [u8; 32] =
+            bytes.try_into().map_err(|_| anyhow::anyhow!("previous key `{id}` must decode to exactly 32 bytes"))?;
+        if out.iter().any(|(i, _)| i == id) {
+            bail!("previous key id `{id}` appears twice");
+        }
+        out.push((id.to_owned(), key));
+    }
+    Ok(out)
+}
+
 impl AuthConfig {
+    /// Encrypt with the current key; store `data_key_id` next to the result.
+    pub fn seal(&self, plaintext: &[u8]) -> Vec<u8> {
+        crate::crypto::encrypt(&self.data_key, plaintext)
+    }
+
+    /// Decrypt a value encrypted with any configured key. The recorded key is
+    /// tried first; AES-GCM authentication makes trying the others safe.
+    pub fn open(&self, key_id: Option<&str>, blob: &[u8]) -> anyhow::Result<Vec<u8>> {
+        let mut keys: Vec<(&str, &[u8; 32])> = std::iter::once((self.data_key_id.as_str(), &self.data_key))
+            .chain(self.previous_keys.iter().map(|(i, k)| (i.as_str(), k)))
+            .collect();
+        if let Some(id) = key_id {
+            keys.sort_by_key(|(i, _)| *i != id);
+        }
+        for (_, key) in keys {
+            if let Ok(p) = crate::crypto::decrypt(key, blob) {
+                return Ok(p);
+            }
+        }
+        bail!("no configured encryption key opens this value (missing from DATA_ENCRYPTION_PREVIOUS_KEYS?)")
+    }
+
     fn from_env(environment: Environment) -> anyhow::Result<Self> {
         use base64::Engine;
         let jwt_secret = var("JWT_SECRET").context("JWT_SECRET is required (>= 32 random bytes)")?.into_bytes();
@@ -284,10 +344,17 @@ impl AuthConfig {
         let data_key: [u8; 32] =
             decoded.try_into().map_err(|_| anyhow::anyhow!("DATA_ENCRYPTION_KEY must decode to exactly 32 bytes"))?;
         let production = environment == Environment::Production;
+        let data_key_id = var("DATA_ENCRYPTION_KEY_ID").unwrap_or_else(|| "k1".into());
+        let previous_keys = parse_previous_keys(var("DATA_ENCRYPTION_PREVIOUS_KEYS").as_deref().unwrap_or(""))?;
+        check_key_id(&data_key_id)?;
+        if previous_keys.iter().any(|(id, k)| *id == data_key_id || *k == data_key) {
+            bail!("DATA_ENCRYPTION_PREVIOUS_KEYS must not repeat the current key or its id");
+        }
         Ok(Self {
             jwt_secret,
             data_key,
-            data_key_id: var("DATA_ENCRYPTION_KEY_ID").unwrap_or_else(|| "k1".into()),
+            data_key_id,
+            previous_keys,
             access_ttl_secs: parse("ACCESS_TOKEN_TTL_SECS", 900i64)?,
             session_ttl_days: parse("SESSION_TTL_DAYS", 30i64)?,
             allow_signup: parse("ALLOW_SIGNUP", true)?,

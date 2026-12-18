@@ -221,6 +221,7 @@ export type CompanyProfile = {
   currency: string;
   locale: "en" | "gu" | "hi";
   address: Address;
+  audit_retention_days: number;
   status: string;
   created_at: string;
   version: number;

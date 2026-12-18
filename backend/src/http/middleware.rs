@@ -43,9 +43,12 @@ pub async fn request_context(mut req: Request, next: Next) -> Response {
         path = %req.uri().path(),
     );
     let started = Instant::now();
+    let method = req.method().clone();
     let response = next.run(req).instrument(span.clone()).await;
 
     let status = response.status();
+    let route = response.extensions().get::<super::metrics::RouteLabel>().map(|r| r.0.clone());
+    super::metrics::record(method.as_str(), route.as_deref(), status, started.elapsed());
     let mut response = if status.is_client_error() || status.is_server_error() {
         stamp_error_envelope(response, &request_id).await
     } else {

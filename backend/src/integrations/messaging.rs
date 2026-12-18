@@ -26,7 +26,6 @@ use crate::{
     },
     company::{CompanyCtx, clean_required},
     crm::{Parent, customer_attrs, lead_attrs, log_event},
-    crypto,
     error::{AppError, AppResult},
     http::client::ClientMeta,
 };
@@ -173,7 +172,8 @@ pub async fn save_provider(
             }
             sqlx::query(
                 "UPDATE messaging_providers SET provider = $2, label = $3, settings = $4, is_active = $5,
-                        secret_enc = coalesce($6, secret_enc), updated_at = now(),
+                        secret_enc = coalesce($6, secret_enc), key_id = CASE WHEN $6 IS NULL THEN key_id ELSE $7 END,
+                        updated_at = now(),
                         last_test_at = NULL, last_test_ok = NULL, last_error = NULL
                   WHERE id = $1",
             )
@@ -182,7 +182,8 @@ pub async fn save_provider(
             .bind(&label)
             .bind(&settings)
             .bind(req.is_active)
-            .bind(secret.map(|s| crypto::encrypt(&state.config.auth.data_key, s.as_bytes())))
+            .bind(secret.map(|s| state.config.auth.seal(s.as_bytes())))
+            .bind(&state.config.auth.data_key_id)
             .execute(ctx.tx.conn())
             .await?;
             id
@@ -190,17 +191,19 @@ pub async fn save_provider(
         None => {
             let s = secret.ok_or_else(|| invalid("secret", "is required to connect the provider"))?;
             sqlx::query_scalar(
-                "INSERT INTO messaging_providers (company_id, channel, provider, label, settings, secret_enc, is_active, created_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+                "INSERT INTO messaging_providers (company_id, channel, provider, label, settings, secret_enc, is_active, created_by,
+                                                  key_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
             )
             .bind(ctx.company_id())
             .bind(&channel)
             .bind(&req.provider)
             .bind(&label)
             .bind(&settings)
-            .bind(crypto::encrypt(&state.config.auth.data_key, s.as_bytes()))
+            .bind(state.config.auth.seal(s.as_bytes()))
             .bind(req.is_active)
             .bind(ctx.user.user_id)
+            .bind(&state.config.auth.data_key_id)
             .fetch_one(ctx.tx.conn())
             .await?
         }
@@ -443,8 +446,14 @@ pub async fn send_message(
     .await?;
     let parent = if req.record_type == "lead" { Parent::Lead(req.record_id) } else { Parent::Customer(req.record_id) };
     let preview: String = body.chars().take(280).collect();
-    log_event(&mut ctx, parent, "message_sent", &preview, json!({ "message_id": id, "channel": req.channel, "to": to }))
-        .await?;
+    log_event(
+        &mut ctx,
+        parent,
+        "message_sent",
+        &preview,
+        json!({ "message_id": id, "channel": req.channel, "to": to }),
+    )
+    .await?;
     ctx.audit(
         &meta,
         "integrations.message.queued",
@@ -493,7 +502,10 @@ pub async fn send(
     body: &str,
 ) -> Result<String, SendError> {
     let fail = |m: &str, retry: bool| SendError { message: m.to_owned(), retry };
-    let secret = crypto::decrypt(&state.config.auth.data_key, secret_enc)
+    let secret = state
+        .config
+        .auth
+        .open(None, secret_enc)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
         .ok_or_else(|| fail("the saved token could not be read; enter it again", false))?;

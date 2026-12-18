@@ -233,14 +233,26 @@ An API key acts as its owner in one company with at most the owner's permissions
 
 Permissions: `integrations.api_keys.create` (admins, managers), `integrations.api_keys.manage`, `integrations.webhooks.manage`, `integrations.providers.configure` (admins), `integrations.messages.create` (admins company, managers branch, employees own records), `crm.imports.create` (admins, managers), `crm.leads.export` / `crm.customers.export` (admins company, managers branch). Imports and exports are audited (`crm.imported`, `crm.leads.exported`, `crm.customers.exported`).
 
-## Planned entities by phase
+## Implemented (Phase 12a — hardening)
 
-| Phase | Tables |
+| Object | Purpose |
 |---|---|
-| 12 | `idempotency_keys`, monthly partitions of `audit_logs` |
+| `audit_logs` (partitioned) | Now `PARTITION BY RANGE (occurred_at)` with monthly partitions `audit_logs_YYYY_MM` and a default partition; primary key `(id, occurred_at)`. Same append-only RLS policies and grants. Existing rows were moved in the migration. |
+| `app_ensure_audit_partitions(months_ahead, from)` | Creates the monthly partitions up to N months ahead and moves any matching rows out of the default partition. Housekeeping keeps 3 months ready. |
+| `companies.audit_retention_days` | 365–3650, default 2555 (7 years); edited in Company settings → Records. |
+| `app_prune_audit_logs()` | Deletes each company's entries older than its retention, platform (company-less) entries older than 7 years, and drops monthly partitions older than 10 years. |
+| `idempotency_keys` | `(scope, key)` → request hash, stored status, content type and body (≤ 1 MB) of the first response; 24-hour lifetime. Scope is the API key or the signed-in user. `app_idempotency_begin` returns `started`, `replay`, `running` or `mismatch` (an in-flight entry is freed after 5 minutes); `app_idempotency_finish` / `_abort` / `app_prune_idempotency_keys()`. Only the runtime role's SECURITY DEFINER functions touch it. |
+| `webhooks.key_id`, `messaging_providers.key_id` | Which data-encryption key sealed the secret (MFA and compensation already recorded it). `crm-api rotate-keys` re-seals rows whose `key_id` is not the current key, 200 at a time with `FOR UPDATE SKIP LOCKED`. |
+| `app_queue_depths()` | Depth and age of the oldest pending item for `workflow_runs`, `webhook_deliveries`, `outbound_messages`, `notification_emails`, `storage_trash`; exported as `crm_queue_depth` / `crm_queue_oldest_seconds`. |
+| `app_scope_permits()` | Now an inlinable SQL expression: for an unrestricted company-wide coverage the planner folds the check to `true` (no per-row work, index-only scans possible); other coverages fall through to the unchanged `app_scope_check()`. |
+| `app_prune_operational_logs()` | Deletes sign-in history and finished workflow runs (with their step logs) older than 180 days; runs that raised an approval request are kept. |
+
+`crm-api verify` checks that every applied migration matches the binary, that every table with a `company_id` has row-level security enabled (partitions inherit it from their parent), that the runtime role exists, and that every encrypted value opens with the configured keys.
 
 ## Retention
 
-* `audit_logs`: retained ≥ 7 years by default (configurable per company); partition by month once volume requires (Phase 12).
-* `login_events`, `webhook_deliveries`, `workflow_step_logs`: 180 days, purged by a scheduled job.
-* Soft-deleted business records: purged after a company-configurable window (default 90 days) unless under legal hold.
+* `audit_logs`: per company, 1–10 years (default 7); platform entries 7 years; monthly partitions older than 10 years are dropped.
+* `login_events`, finished `workflow_runs` and their `workflow_step_logs`: 180 days (runs with approval requests are kept).
+* `webhook_deliveries`: finished deliveries 30 days. Read `notifications`: 180 days. `idempotency_keys`: 24 hours.
+* All of the above run in the API's housekeeping pass every 10 minutes.
+* Soft-deleted business records stay recoverable until an administrator restores them; an automatic purge window is not implemented yet.

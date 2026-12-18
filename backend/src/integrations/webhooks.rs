@@ -203,15 +203,16 @@ pub async fn create(
     }
     let secret = new_secret();
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO webhooks (company_id, name, url, events, secret_enc, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+        "INSERT INTO webhooks (company_id, name, url, events, secret_enc, created_by, key_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(ctx.company_id())
     .bind(&name)
     .bind(url.as_str())
     .bind(&events)
-    .bind(crypto::encrypt(&state.config.auth.data_key, secret.as_bytes()))
+    .bind(state.config.auth.seal(secret.as_bytes()))
     .bind(ctx.user.user_id)
+    .bind(&state.config.auth.data_key_id)
     .fetch_one(ctx.tx.conn())
     .await?;
     ctx.audit(
@@ -391,9 +392,10 @@ pub async fn rotate_secret(
     guard(&ctx)?;
     load(&mut ctx, id).await?;
     let secret = new_secret();
-    sqlx::query("UPDATE webhooks SET secret_enc = $2, updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE webhooks SET secret_enc = $2, key_id = $3, updated_at = now() WHERE id = $1")
         .bind(id)
-        .bind(crypto::encrypt(&state.config.auth.data_key, secret.as_bytes()))
+        .bind(state.config.auth.seal(secret.as_bytes()))
+        .bind(&state.config.auth.data_key_id)
         .execute(ctx.tx.conn())
         .await?;
     ctx.audit(&meta, "integrations.webhook.secret_rotated", "webhook", id, json!({})).await?;
@@ -516,7 +518,10 @@ async fn post(
     let allow_private = state.config.webhooks_allow_private;
     let url = net::check_url(url, allow_private)?;
     let client = net::pinned_client(&url, allow_private, Duration::from_secs(10)).await?;
-    let secret = crypto::decrypt(&state.config.auth.data_key, secret_enc)
+    let secret = state
+        .config
+        .auth
+        .open(None, secret_enc)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
         .ok_or("the signing secret could not be read; rotate it")?;

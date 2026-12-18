@@ -2,7 +2,9 @@
 
 pub mod client;
 pub mod health;
+pub mod idempotency;
 pub mod meta;
+pub mod metrics;
 pub mod middleware;
 pub mod openapi;
 
@@ -299,6 +301,10 @@ pub fn router(state: AppState) -> Router {
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(RequestBodyLimitLayer::new(state.config.max_upload_bytes))
         .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(300)))
+        // Labels metrics with the route template (never raw ids).
+        .route_layer(axum::middleware::from_fn(metrics::label_route))
+        // A retried write with the same Idempotency-Key gets the first answer.
+        .layer(axum::middleware::from_fn_with_state(state.clone(), idempotency::layer))
         // API keys turn into an authenticated person here, before any handler.
         .layer(axum::middleware::from_fn_with_state(state.clone(), integrations::api_keys::authenticate));
 
@@ -306,7 +312,9 @@ pub fn router(state: AppState) -> Router {
         .route("/health/live", get(health::live))
         .route("/health/ready", get(health::ready))
         .route("/api/openapi.json", get(openapi::spec))
+        .route("/metrics", get(metrics::scrape))
         .nest("/api/v1", api_v1)
+        .route_layer(axum::middleware::from_fn(metrics::label_route))
         .fallback(|| async { AppError::NotFound })
         // Router::layer wraps one at a time; the last added runs first (outermost).
         .layer(cors)
@@ -351,6 +359,11 @@ fn cors_layer(config: &Config) -> CorsLayer {
             HeaderName::from_static("x-file-name"),
             HeaderName::from_static(auth::CSRF_HEADER),
         ])
-        .expose_headers([HeaderName::from_static("x-request-id"), header::ETAG, header::CONTENT_DISPOSITION])
+        .expose_headers([
+            HeaderName::from_static("x-request-id"),
+            HeaderName::from_static(idempotency::REPLAYED),
+            header::ETAG,
+            header::CONTENT_DISPOSITION,
+        ])
         .max_age(Duration::from_secs(600))
 }

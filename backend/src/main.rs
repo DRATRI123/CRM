@@ -1,5 +1,5 @@
 use anyhow::Context;
-use crm_api::{AppState, automation, config::Config, db, router, telemetry};
+use crm_api::{AppState, automation, config::Config, db, ops, router, telemetry};
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -17,8 +17,44 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("migrations applied");
             return Ok(());
         }
+        Some("rotate-keys") => {
+            // `rotate-keys --check` only reports which key protects what.
+            let pool = ops::owner_pool(&config).await?;
+            let check = std::env::args().nth(2).as_deref() == Some("--check");
+            let before = ops::key_usage(&pool).await?;
+            let report = if check {
+                serde_json::json!({ "current_key": config.auth.data_key_id, "usage": before })
+            } else {
+                let rotated = ops::rotate_keys(&pool, &config.auth).await?;
+                serde_json::json!({
+                    "current_key": config.auth.data_key_id,
+                    "before": before,
+                    "rotated": rotated,
+                    "after": ops::key_usage(&pool).await?,
+                })
+            };
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            let unreadable = report["rotated"]
+                .as_object()
+                .is_some_and(|t| t.values().any(|v| v["unreadable"].as_array().is_some_and(|a| !a.is_empty())));
+            if unreadable {
+                anyhow::bail!("some values could not be opened with any configured key; nothing was changed for them");
+            }
+            return Ok(());
+        }
+        Some("verify") => {
+            let pool = ops::owner_pool(&config).await?;
+            let (ok, report) = ops::verify(&pool, &config.auth).await?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if !ok {
+                anyhow::bail!("verification failed");
+            }
+            return Ok(());
+        }
         Some("serve") | Some("worker") | None => {}
-        Some(other) => anyhow::bail!("unknown command `{other}` (expected `serve`, `worker` or `migrate`)"),
+        Some(other) => anyhow::bail!(
+            "unknown command `{other}` (expected `serve`, `worker`, `migrate`, `rotate-keys [--check]` or `verify`)"
+        ),
     }
     let worker_only = std::env::args().nth(1).as_deref() == Some("worker");
 

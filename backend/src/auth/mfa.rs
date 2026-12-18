@@ -29,17 +29,17 @@ pub async fn verify_second_factor(
     user_id: Uuid,
     code: &str,
 ) -> Result<bool, AppError> {
-    let row: Option<(Vec<u8>, Option<i64>)> = sqlx::query_as(
-        "SELECT secret_ciphertext, last_used_step FROM mfa_totp WHERE user_id = $1 AND confirmed_at IS NOT NULL",
+    let row: Option<(Vec<u8>, String, Option<i64>)> = sqlx::query_as(
+        "SELECT secret_ciphertext, key_id, last_used_step FROM mfa_totp WHERE user_id = $1 AND confirmed_at IS NOT NULL",
     )
     .bind(user_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((ciphertext, last_step)) = row else { return Ok(false) };
+    let Some((ciphertext, key_id, last_step)) = row else { return Ok(false) };
 
     let digits: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     if digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_digit()) {
-        let secret = crypto::decrypt(&cfg.data_key, &ciphertext)?;
+        let secret = cfg.open(Some(&key_id), &ciphertext)?;
         let Some(step) = totp::verify(&secret, &digits, now_secs()) else { return Ok(false) };
         // Conditional update makes concurrent use of the same code impossible.
         let n = sqlx::query(
@@ -101,7 +101,7 @@ pub async fn setup(State(state): State<AppState>, auth: AuthUser) -> AppResult<J
              key_id = EXCLUDED.key_id, confirmed_at = NULL, last_used_step = NULL, created_at = now()",
     )
     .bind(auth.user_id)
-    .bind(crypto::encrypt(&cfg.data_key, &secret))
+    .bind(cfg.seal(&secret))
     .bind(&cfg.data_key_id)
     .execute(tx.conn())
     .await?;
@@ -146,13 +146,13 @@ pub async fn confirm(
 ) -> AppResult<Json<RecoveryCodes>> {
     let cfg = &state.config.auth;
     let mut tx = TenantTx::begin(&state.pool, TenantContext::user_only(auth.user_id)).await?;
-    let ciphertext: Vec<u8> =
-        sqlx::query_scalar("SELECT secret_ciphertext FROM mfa_totp WHERE user_id = $1 AND confirmed_at IS NULL")
+    let (ciphertext, key_id): (Vec<u8>, String) =
+        sqlx::query_as("SELECT secret_ciphertext, key_id FROM mfa_totp WHERE user_id = $1 AND confirmed_at IS NULL")
             .bind(auth.user_id)
             .fetch_optional(tx.conn())
             .await?
             .ok_or_else(|| AppError::BadRequest("start two-factor setup first".into()))?;
-    let secret = crypto::decrypt(&cfg.data_key, &ciphertext)?;
+    let secret = cfg.open(Some(&key_id), &ciphertext)?;
     let step = totp::verify(&secret, &req.code, now_secs()).ok_or_else(|| super::invalid("code", "is incorrect"))?;
     sqlx::query("UPDATE mfa_totp SET confirmed_at = now(), last_used_step = $2 WHERE user_id = $1")
         .bind(auth.user_id)

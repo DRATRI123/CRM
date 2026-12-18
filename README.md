@@ -2,15 +2,15 @@
 
 A business operating system for groups of companies: CRM, sales, HR, projects, no-code customisation, automation and AI, with strict per-company data isolation.
 
-**Status:** Phase 1 (architecture & foundation) complete. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status:** Phases 1–12a complete; 12b (offline sync, security review, deployment) next. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 | Path | What |
 |---|---|
 | `backend/` | Core API — Rust, Axum, Tokio, SQLx, PostgreSQL (RLS) |
 | `services/intelligence/` | AI / analytics / documents — Python, FastAPI |
 | `frontend/` | Web app & PWA — Next.js, React, TypeScript, Tailwind |
-| `infra/` | Docker Compose, PostgreSQL bootstrap |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Design system](docs/DESIGN_SYSTEM.md) · [Roadmap](docs/ROADMAP.md) |
+| `infra/` | Docker Compose, PostgreSQL bootstrap, backups & restore drill, load test, Prometheus/Grafana |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Design system](docs/DESIGN_SYSTEM.md) · [Roadmap](docs/ROADMAP.md) · [Runbooks](docs/RUNBOOKS.md) |
 
 ## Run everything with Docker
 
@@ -20,6 +20,21 @@ docker compose -f infra/docker-compose.yml --env-file .env up --build
 ```
 
 Web: http://localhost:3000 · API: http://localhost:8080 (OpenAPI at `/api/openapi.json`) · Intelligence: http://localhost:8090
+
+Add `--profile observability` for Prometheus (http://localhost:9090, with the alert rules) and Grafana (http://localhost:3001, dashboard **CRM → CRM API**; sign in as `admin` with `GRAFANA_ADMIN_PASSWORD`).
+
+## Operations
+
+| Command | What |
+|---|---|
+| `crm-api migrate` | Apply migrations (owner role, `MIGRATION_DATABASE_URL`) |
+| `crm-api verify` | Check migrations, row-level security on every company table, the runtime role and that every encrypted value opens; prints JSON, exits non-zero on failure |
+| `crm-api rotate-keys [--check]` | Re-seal encrypted values with the current data key (or only count them per key) |
+| `infra/backup/backup.sh` | Consistent compressed dump + checksum, retention, optional S3 copy |
+| `infra/backup/restore-drill.sh` | Restore the latest dump into a scratch database, verify it, report the time |
+| `infra/loadtest/loadtest.py` | Load test with p50/p95/p99 and error-rate thresholds |
+
+Procedures (deploy, rollback, key rotation, incidents) are in [docs/RUNBOOKS.md](docs/RUNBOOKS.md).
 
 ## Local development
 
@@ -77,6 +92,13 @@ leads = s.get(f"{API}/leads", params={"status": "all", "per_page": 100}).json()[
 csv_bytes = s.get(f"{API}/customers/export", params={"status": "active"}).content
 ```
 
+Send an `Idempotency-Key` header (any unique string up to 255 characters, e.g. a UUID) on `POST`, `PUT`, `PATCH` and `DELETE` to make retries safe: for 24 hours, repeating the same request with the same key returns the first response (marked `Idempotent-Replayed: true`) instead of acting twice; reusing a key for a different request is refused with `422`, and while the first is still running with `409`.
+
+```python
+import uuid
+r = s.post(f"{API}/leads", json={"full_name": "Asha Patel"}, headers={"Idempotency-Key": str(uuid.uuid4())})
+```
+
 Webhooks post JSON with `X-Ledger-Event`, `X-Ledger-Delivery` and `X-Ledger-Signature: t=<unix>,v1=<hex>`, where `v1` is HMAC-SHA256 of `"<t>.<raw body>"` with the endpoint's signing secret; reject timestamps older than a few minutes. Answer with any 2xx within 10 seconds; failures are retried for about a day.
 
 ## Configuration
@@ -91,7 +113,9 @@ Webhooks post JSON with `X-Ledger-Event`, `X-Ledger-Delivery` and `X-Ledger-Sign
 | `LOG_FORMAT` | api | `pretty` in dev, `json` in production |
 | `DATABASE_MAX_CONNECTIONS`, `REQUEST_TIMEOUT_SECS`, `MAX_BODY_BYTES` | api | `20`, `30`, `2097152` |
 | `JWT_SECRET` | api | required, ≥ 32 bytes — signs access tokens |
-| `DATA_ENCRYPTION_KEY` / `DATA_ENCRYPTION_KEY_ID` | api | required, base64 of 32 bytes — AES-256-GCM for MFA secrets / `k1` |
+| `DATA_ENCRYPTION_KEY` / `DATA_ENCRYPTION_KEY_ID` | api | required, base64 of 32 bytes — AES-256-GCM for MFA secrets, salaries and integration secrets / `k1` |
+| `DATA_ENCRYPTION_PREVIOUS_KEYS` | api | unset — `id:base64,…` older keys that can still open values during a [rotation](docs/RUNBOOKS.md#rotate-the-data-encryption-key) |
+| `METRICS_TOKEN` | api | unset — bearer token for `/metrics` (≥ 24 chars); without it `/metrics` is open outside production and hidden in production |
 | `REDIS_URL` | api | optional in dev (in-memory rate limits); required in production |
 | `SMTP_URL`, `MAIL_FROM` | api | unset → emails are logged (dev); required in production |
 | `WORKFLOW_WORKER` | api | on — `serve` also runs the workflow worker; set `off` and run `crm-api worker` (any number) to scale it separately |
