@@ -19,3 +19,5 @@ node_modules/
 dump.rdb
 # Local document storage (STORAGE_BACKEND=fs)
 backend/data/
+# Windows run-crm-local.bat: database, files, secrets, logs
+.local/
