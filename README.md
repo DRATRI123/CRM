@@ -12,6 +12,27 @@ A business operating system for groups of companies: CRM, sales, HR, projects, n
 | `infra/` | Docker Compose, PostgreSQL bootstrap, backups & restore drill, load test, Prometheus/Grafana |
 | `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Design system](docs/DESIGN_SYSTEM.md) · [Roadmap](docs/ROADMAP.md) · [Runbooks](docs/RUNBOOKS.md) |
 
+## Windows: one file
+
+Double-click **`run-crm.bat`**. It does the following:
+1. Installs Docker Desktop with winget if it is missing. The first time, restart Windows, open Docker Desktop once to accept its terms, and run the file again.
+2. Starts Docker if it is not running.
+3. Creates `.env` with long random secrets, and optionally asks for an Anthropic API key for the assistant.
+4. Builds and starts the whole platform: database, storage, API, intelligence service and web app.
+5. Waits until it answers, then opens http://localhost:3000.
+
+The first build takes 10–20 minutes; later starts are quick. Give Docker Desktop at least 4 GB of memory.
+
+| Command | What |
+|---|---|
+| `run-crm.bat` | Install what is missing, build, start, open the browser |
+| `run-crm.bat stop` | Stop everything (data is kept) |
+| `run-crm.bat status` / `logs` | What is running / follow the logs |
+| `run-crm.bat update` | `git pull`, rebuild and restart |
+| `run-crm.bat reset` | Delete all data and secrets (asks you to type DELETE) |
+
+Keep `.env` safe. The database was created with its passwords, so the script refuses to make new secrets while old data exists.
+
 ## Run everything with Docker
 
 ```bash

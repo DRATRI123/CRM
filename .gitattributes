@@ -1,0 +1,4 @@
+# Windows batch files must keep CRLF line endings (cmd mis-reads labels otherwise).
+*.bat -text
+# Shell scripts run inside Linux containers (e.g. the Postgres init script): always LF.
+*.sh text eol=lf
