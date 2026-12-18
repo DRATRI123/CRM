@@ -9,8 +9,9 @@ rem    run-crm-local.bat logs     open the folder with the log files
 rem    run-crm-local.bat update   get the latest code (git pull), rebuild, restart
 rem    run-crm-local.bat reset    DELETE all data and secrets, start from nothing
 rem
-rem  Installs with winget, only if missing: PostgreSQL, Node.js, Python and
-rem  Rust with the Microsoft C++ build tools (Windows asks for permission).
+rem  Downloads what is missing straight from the publishers (no winget, no
+rem  Docker): PostgreSQL, Node.js and Python into .local\tools; Rust and the
+rem  Microsoft C++ build tools (Windows asks for permission for those).
 rem  The first run downloads several GB and builds for 20-40 minutes; later
 rem  starts take seconds.
 rem
@@ -29,9 +30,14 @@ set "VENV=%LOCAL%\pyenv"
 set "PGPORT=5433"
 set "API_EXE=%ROOT%backend\target\release\crm-api.exe"
 set "WEB_DIR=%ROOT%frontend\.next\standalone"
+set "TOOLS=%LOCAL%\tools"
+set "DL=%LOCAL%\downloads"
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-rem Tools installed during this run are not on PATH yet: add their usual places.
-set "PATH=%USERPROFILE%\.cargo\bin;%ProgramFiles%\nodejs;%PATH%"
+rem Versions downloaded when missing (Node.js is always the latest 22.x).
+set "PG_VERSION=16.6-1"
+set "PY_VERSION=3.13.17"
+rem Tools set up by this file, or installed during this run, are not on PATH yet.
+set "PATH=%TOOLS%\node;%USERPROFILE%\.cargo\bin;%ProgramFiles%\nodejs;%PATH%"
 
 if not exist "%ROOT%backend\Cargo.toml" (
   echo This file must stay in the main folder of the CRM project.
@@ -133,7 +139,7 @@ exit /b 0
 where git >nul 2>nul
 if errorlevel 1 (
   echo Git is not installed, so the code cannot be updated automatically.
-  echo Install it with:  winget install -e --id Git.Git
+  echo Install it from https://git-scm.com/download/win and run this file again.
   goto :fail
 )
 echo Getting the latest code...
@@ -159,54 +165,116 @@ if not "%CONFIRM%"=="DELETE" (
 call :stop_services
 call :find_pg
 if not errorlevel 1 if exist "%PGDATA%\PG_VERSION" "%PGBIN%\pg_ctl.exe" stop -D "%PGDATA%" -m fast >nul 2>nul
-if exist "%LOCAL%" rmdir /s /q "%LOCAL%"
+rem Keep .local\tools (the downloaded programs); remove all data and secrets.
+for %%f in (pgdata files pyenv logs downloads) do if exist "%LOCAL%\%%f" rmdir /s /q "%LOCAL%\%%f"
+if exist "%SETTINGS%" del /q "%SETTINGS%"
 echo Everything was removed. Run run-crm-local.bat to start fresh.
 goto :done
 
 rem ===========================================================================
-rem  Tools
+rem  Tools. Anything already installed is used. Anything missing is downloaded
+rem  straight from its publisher (winget is not needed). Node.js, PostgreSQL and
+rem  Python go into .local\tools for this project only; Rust goes into your user
+rem  profile, and the C++ build tools are installed for Windows (it asks first).
 rem ===========================================================================
-:need_winget
-where winget >nul 2>nul
-if not errorlevel 1 exit /b 0
-echo winget is missing. Install "App Installer" from the Microsoft Store, then run this file again.
-exit /b 1
+:download
+rem  %1 = address, %2 = file. TLS 1.2 and no progress bar (much faster in Windows PowerShell).
+set "DL_URL=%~1"
+set "DL_OUT=%~2"
+if not exist "%DL%" mkdir "%DL%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { Invoke-WebRequest -UseBasicParsing -Uri $env:DL_URL -OutFile $env:DL_OUT; exit 0 } catch { Write-Host ('  Download failed: ' + $env:DL_URL + ' - ' + $_.Exception.Message); exit 1 }"
+exit /b %errorlevel%
 
+:verify
+rem  %1 = file, %2 = expected SHA-256
+set "VF_FILE=%~1"
+set "VF_SHA=%~2"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "if ((Get-FileHash -Algorithm SHA256 -LiteralPath $env:VF_FILE).Hash -eq $env:VF_SHA.Trim().ToUpper()) { exit 0 } else { Write-Host '  The download is damaged (checksum does not match).'; exit 1 }"
+exit /b %errorlevel%
+
+:unzip
+rem  %1 = zip, %2 = folder. tar.exe ships with Windows 10 and 11; Expand-Archive is the fallback.
+set "UZ_ZIP=%~1"
+set "UZ_DIR=%~2"
+if not exist "%UZ_DIR%" mkdir "%UZ_DIR%"
+tar -xf "%UZ_ZIP%" -C "%UZ_DIR%" >nul 2>nul
+if not errorlevel 1 exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; Expand-Archive -Force -LiteralPath $env:UZ_ZIP -DestinationPath $env:UZ_DIR"
+exit /b %errorlevel%
+
+rem ---------------------------------------------------------------------------
 :find_pg
 set "PGBIN="
+if exist "%TOOLS%\pgsql\bin\pg_ctl.exe" set "PGBIN=%TOOLS%\pgsql\bin"
+if defined PGBIN exit /b 0
 for /d %%d in ("%ProgramFiles%\PostgreSQL\*") do if exist "%%~d\bin\pg_ctl.exe" set "PGBIN=%%~d\bin"
 if defined PGBIN exit /b 0
 exit /b 1
 
 :need_postgres
 call :find_pg
-if not errorlevel 1 exit /b 0
-call :need_winget
-if errorlevel 1 exit /b 1
-echo   Installing PostgreSQL 16...
-rem The installer's own service gets a throwaway password; this file runs a separate database in .local.
-for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set "PGSETUP_PW=%%p"
-winget install -e --id PostgreSQL.PostgreSQL.16 --accept-package-agreements --accept-source-agreements --override "--mode unattended --unattendedmodeui minimal --superpassword %PGSETUP_PW% --disable-components pgAdmin,stackbuilder"
-set "PGSETUP_PW="
+if not errorlevel 1 goto :need_vcredist
+echo   Downloading PostgreSQL %PG_VERSION% (portable, about 300 MB)...
+call :download "https://get.enterprisedb.com/postgresql/postgresql-%PG_VERSION%-windows-x64-binaries.zip" "%DL%\pgsql.zip"
+if errorlevel 1 goto :pg_manual
+echo   Unpacking PostgreSQL...
+call :unzip "%DL%\pgsql.zip" "%TOOLS%"
+del /q "%DL%\pgsql.zip" >nul 2>nul
 call :find_pg
-if not errorlevel 1 exit /b 0
-echo PostgreSQL did not install. Install PostgreSQL 16 from https://www.postgresql.org/download/windows/ and run this file again.
+if errorlevel 1 goto :pg_manual
+:need_vcredist
+rem PostgreSQL and the API need the Microsoft C++ runtime, which most PCs already have.
+if exist "%SystemRoot%\System32\vcruntime140.dll" if exist "%SystemRoot%\System32\msvcp140.dll" exit /b 0
+echo   Installing the Microsoft Visual C++ runtime (Windows asks for permission)...
+call :download "https://aka.ms/vs/17/release/vc_redist.x64.exe" "%DL%\vc_redist.x64.exe"
+if errorlevel 1 goto :vc_manual
+"%DL%\vc_redist.x64.exe" /install /quiet /norestart
+if exist "%SystemRoot%\System32\vcruntime140.dll" exit /b 0
+:vc_manual
+echo Install the "Microsoft Visual C++ Redistributable (x64)" from
+echo https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist and run this file again.
 exit /b 1
+:pg_manual
+echo PostgreSQL could not be set up. Install PostgreSQL 16 from
+echo https://www.postgresql.org/download/windows/ and run this file again.
+exit /b 1
+
+rem ---------------------------------------------------------------------------
+:node_ok
+node -e "process.exit(+process.versions.node.split('.')[0]>=20?0:1)" >nul 2>nul
+exit /b %errorlevel%
 
 :need_node
-node -e "process.exit(+process.versions.node.split('.')[0]>=20?0:1)" >nul 2>nul
+call :node_ok
 if not errorlevel 1 exit /b 0
-call :need_winget
-if errorlevel 1 exit /b 1
-echo   Installing Node.js LTS...
-winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements
-node -e "process.exit(+process.versions.node.split('.')[0]>=20?0:1)" >nul 2>nul
+echo   Downloading Node.js 22 (portable)...
+set "NODE_SHA="
+set "NODE_ZIP="
+for /f "usebackq tokens=1,2" %%a in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; (Invoke-WebRequest -UseBasicParsing 'https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt').Content -split [char]10 | Where-Object { $_ -match 'node-v[0-9.]+-win-x64\.zip$' } | Select-Object -First 1"`) do (
+  set "NODE_SHA=%%a"
+  set "NODE_ZIP=%%b"
+)
+if not defined NODE_ZIP goto :node_manual
+call :download "https://nodejs.org/dist/latest-v22.x/%NODE_ZIP%" "%DL%\node.zip"
+if errorlevel 1 goto :node_manual
+call :verify "%DL%\node.zip" "%NODE_SHA%"
+if errorlevel 1 goto :node_manual
+if exist "%TOOLS%\node" rmdir /s /q "%TOOLS%\node"
+call :unzip "%DL%\node.zip" "%TOOLS%"
+del /q "%DL%\node.zip" >nul 2>nul
+move "%TOOLS%\%NODE_ZIP:.zip=%" "%TOOLS%\node" >nul
+call :node_ok
 if not errorlevel 1 exit /b 0
-echo Node.js 20 or newer is needed. Install it from https://nodejs.org and run this file again.
+:node_manual
+echo Node.js could not be set up. Install Node.js 22 LTS from https://nodejs.org
+echo and run this file again.
 exit /b 1
 
+rem ---------------------------------------------------------------------------
 :find_python
 set "PY="
+if exist "%TOOLS%\python\python.exe" set PY="%TOOLS%\python\python.exe"
+if defined PY exit /b 0
 py -3.13 -c "import sys" >nul 2>nul
 if not errorlevel 1 set "PY=py -3.13"
 if defined PY exit /b 0
@@ -215,7 +283,7 @@ if not errorlevel 1 set "PY=py -3.12"
 if defined PY exit /b 0
 if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" set PY="%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
 if defined PY exit /b 0
-if exist "%ProgramFiles%\Python313\python.exe" set PY="%ProgramFiles%\Python313\python.exe"
+if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" set PY="%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 if defined PY exit /b 0
 exit /b 1
 
@@ -223,15 +291,25 @@ exit /b 1
 if exist "%VENV%\Scripts\python.exe" exit /b 0
 call :find_python
 if not errorlevel 1 exit /b 0
-call :need_winget
-if errorlevel 1 exit /b 1
-echo   Installing Python 3.13...
-winget install -e --id Python.Python.3.13 --accept-package-agreements --accept-source-agreements
+echo   Downloading Python %PY_VERSION% (for this project only, into .local\tools\python)...
+rem The official CPython build that python.org publishes on NuGet: a plain zip, no installer.
+call :download "https://api.nuget.org/v3-flatcontainer/python/%PY_VERSION%/python.%PY_VERSION%.nupkg" "%DL%\python.zip"
+if errorlevel 1 goto :py_manual
+if exist "%DL%\python" rmdir /s /q "%DL%\python"
+mkdir "%DL%\python"
+call :unzip "%DL%\python.zip" "%DL%\python"
+del /q "%DL%\python.zip" >nul 2>nul
+if exist "%TOOLS%\python" rmdir /s /q "%TOOLS%\python"
+move "%DL%\python\tools" "%TOOLS%\python" >nul
+rmdir /s /q "%DL%\python" >nul 2>nul
 call :find_python
 if not errorlevel 1 exit /b 0
-echo Python 3.12 or newer is needed. Install it from https://www.python.org and run this file again.
+:py_manual
+echo Python could not be set up. Install Python 3.13 from https://www.python.org/downloads/
+echo and run this file again.
 exit /b 1
 
+rem ---------------------------------------------------------------------------
 :has_cpp_tools
 if not exist "%VSWHERE%" exit /b 1
 set "VSPATH="
@@ -244,29 +322,40 @@ rem A built API does not need Rust again (until update).
 if exist "%API_EXE%" if not defined FORCE_BUILD exit /b 0
 call :has_cpp_tools
 if not errorlevel 1 goto :need_rustup
-call :need_winget
-if errorlevel 1 exit /b 1
-echo   Installing the Microsoft C++ build tools (needed to build the API; a large download)...
-winget install -e --id Microsoft.VisualStudio.2022.BuildTools --accept-package-agreements --accept-source-agreements --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+echo   Installing the Microsoft C++ build tools, needed once to build the API.
+echo   About 3 GB; Windows asks for permission; this takes 10-30 minutes...
+call :download "https://aka.ms/vs/17/release/vs_BuildTools.exe" "%DL%\vs_BuildTools.exe"
+if errorlevel 1 goto :cpp_manual
+"%DL%\vs_BuildTools.exe" --quiet --wait --norestart --nocache --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended
+del /q "%DL%\vs_BuildTools.exe" >nul 2>nul
 call :has_cpp_tools
 if not errorlevel 1 goto :need_rustup
-echo The C++ build tools did not install. Install "Build Tools for Visual Studio" with the
-echo "Desktop development with C++" workload, then run this file again.
+:cpp_manual
+echo The C++ build tools are not installed. Install "Build Tools for Visual Studio 2022"
+echo from https://visualstudio.microsoft.com/downloads/ with "Desktop development with C++",
+echo restart Windows, and run this file again.
 exit /b 1
 :need_rustup
 where cargo >nul 2>nul
 if not errorlevel 1 exit /b 0
-call :need_winget
-if errorlevel 1 exit /b 1
-echo   Installing Rust...
-winget install -e --id Rustlang.Rustup --accept-package-agreements --accept-source-agreements
-where rustup >nul 2>nul
-if not errorlevel 1 rustup default stable >nul 2>nul
+echo   Downloading Rust...
+set "RUSTUP_URL=https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe"
+call :download "%RUSTUP_URL%" "%DL%\rustup-init.exe"
+if errorlevel 1 goto :rust_manual
+call :download "%RUSTUP_URL%.sha256" "%DL%\rustup-init.sha256"
+if errorlevel 1 goto :rust_manual
+set "RUSTUP_SHA="
+set /p RUSTUP_SHA=<"%DL%\rustup-init.sha256"
+call :verify "%DL%\rustup-init.exe" "%RUSTUP_SHA%"
+if errorlevel 1 goto :rust_manual
+echo   Installing Rust (a few minutes)...
+"%DL%\rustup-init.exe" -y --default-toolchain stable --profile minimal > "%LOGS%\rustup.log" 2>&1
+del /q "%DL%\rustup-init.exe" "%DL%\rustup-init.sha256" >nul 2>nul
 where cargo >nul 2>nul
 if not errorlevel 1 exit /b 0
-echo Rust did not install. Install it from https://rustup.rs and run this file again.
+:rust_manual
+echo Rust could not be set up. Install it from https://rustup.rs and run this file again.
 exit /b 1
-
 rem ===========================================================================
 rem  Settings: generated once with long random secrets, kept in .local
 rem ===========================================================================

@@ -36,12 +36,12 @@ Keep `.env` safe. The database was created with its passwords, so the script ref
 ### Windows without Docker
 
 Double-click **`run-crm-local.bat`**. It does the following:
-1. Installs whatever is missing with winget: PostgreSQL, Node.js, Python, and Rust with the Microsoft C++ build tools. Windows asks for permission.
+1. Downloads whatever is missing straight from the publishers; winget and Docker are not needed. Node.js (checksum-checked), PostgreSQL 16 and Python 3.13 go into `.local\tools` for this project only. Rust (checksum-checked) goes into your user profile. The Microsoft C++ build tools and runtime are installed for Windows, which asks for permission.
 2. Creates its own database on port 5433, so it does not clash with another PostgreSQL.
 3. Builds the API, web app and AI service.
 4. Runs each in its own minimized window, then opens http://localhost:3000.
 
-The first run downloads several GB and builds for 20–40 minutes; later starts take seconds. Everything it creates stays in the `.local` folder: database, uploaded files, settings with generated secrets, and logs. It takes the same commands as `run-crm.bat` (`stop`, `status`, `logs`, `update`, `reset`). Redis and S3 are not needed this way: rate limits are kept in memory and files on disk.
+The first run downloads several GB and builds for 20–40 minutes; later starts take seconds. Everything it creates stays in the `.local` folder: downloaded tools, database, uploaded files, settings with generated secrets, and logs. It takes the same commands as `run-crm.bat` (`stop`, `status`, `logs`, `update`, `reset`; `reset` keeps the downloaded tools). Redis and S3 are not needed this way: rate limits are kept in memory and files on disk.
 
 ## Run everything with Docker
 
