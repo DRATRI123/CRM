@@ -21,3 +21,4 @@ dump.rdb
 backend/data/
 # Windows run-crm-local.bat: database, files, secrets, logs
 .local/
+services/intelligence/build/
