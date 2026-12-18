@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { KeyRound, Plus } from "lucide-react";
 
 import { SecretReveal } from "@/components/integrations/secret";
@@ -12,7 +12,7 @@ import { Alert, Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { EmptyState, SkeletonRows } from "@/components/ui/page";
 import { Select } from "@/components/ui/select";
-import type { ApiKey, ApiKeyList, CreatedApiKey } from "@/lib/api";
+import { API_URL, apiBase, type ApiKey, type ApiKeyList, type CreatedApiKey } from "@/lib/api";
 import { useCompany } from "@/lib/company";
 import { actionError, fieldMessage, toFormErrors, type FormErrors } from "@/lib/form";
 import { useI18n } from "@/lib/i18n";
@@ -127,9 +127,12 @@ export function ApiKeysTab() {
   );
 }
 
+const noSubscription = () => () => {};
+
 function UsageCard() {
   const { t } = useI18n();
-  const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+  // Pre-rendered pages cannot know the browser's origin: hydrate with the build's value, then update.
+  const base = useSyncExternalStore(noSubscription, apiBase, () => API_URL);
   return (
     <Card className="p-5">
       <h3 className="text-[14px] font-semibold">{t("int.usageTitle")}</h3>

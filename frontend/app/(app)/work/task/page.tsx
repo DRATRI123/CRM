@@ -30,6 +30,7 @@ import { useI18n } from "@/lib/i18n";
 import { isPast } from "@/lib/sales";
 import { formatMinutes, priorityTone, progress, TASK_STATUSES, taskStatusTone } from "@/lib/work";
 import { useResource } from "@/lib/use-resource";
+import { isQueued } from "@/lib/offline/engine";
 
 function TaskView({ id }: { id: string }) {
   const { t, formatDate, formatDateTime, formatRelative } = useI18n();
@@ -76,8 +77,17 @@ function TaskView({ id }: { id: string }) {
 
   const setStatus = (status: TaskStatus) =>
     run(async () => {
-      const saved = await api<TaskSaved>(`/api/v1/tasks/${task.id}`, { method: "PATCH", body: { version: task.version, status } });
-      setNotice(saved.next_task_id ? { text: t("work.task.nextCreated"), next: saved.next_task_id } : undefined);
+      try {
+        const saved = await api<TaskSaved>(`/api/v1/tasks/${task.id}`, {
+          method: "PATCH",
+          body: { version: task.version, status },
+          offline: { label: t("offline.label.taskStatus", { title: task.title, status: t(`work.status.${status}`) }), base: task },
+        });
+        setNotice(saved.next_task_id ? { text: t("work.task.nextCreated"), next: saved.next_task_id } : undefined);
+      } catch (ex) {
+        if (!isQueued(ex)) throw ex;
+        setNotice({ text: t("offline.queued") });
+      }
     });
   const assign = (userId: string | null) =>
     run(() => api<Task>(`/api/v1/tasks/${task.id}/assign`, { method: "POST", body: { version: task.version, assignee_user_id: userId } }));
@@ -495,7 +505,15 @@ function Comments({ task, onChange, onError }: { task: TaskDetail; onChange: () 
           e.preventDefault();
           if (!body.trim()) return;
           void call(async () => {
-            await api(`/api/v1/tasks/${task.id}/comments`, { method: "POST", body: { body } });
+            try {
+              await api(`/api/v1/tasks/${task.id}/comments`, {
+                method: "POST",
+                body: { body },
+                offline: { label: t("offline.label.comment", { title: task.title }) },
+              });
+            } catch (ex) {
+              if (!isQueued(ex)) throw ex;
+            }
             setBody("");
           });
         }}

@@ -4,6 +4,10 @@ use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Container healthcheck: needs no configuration or secrets, only the port.
+    if std::env::args().nth(1).as_deref() == Some("health") {
+        return health_probe().await;
+    }
     let config = Config::from_env()?;
     telemetry::init(config.log_format);
 
@@ -53,7 +57,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Some("serve") | Some("worker") | None => {}
         Some(other) => anyhow::bail!(
-            "unknown command `{other}` (expected `serve`, `worker`, `migrate`, `rotate-keys [--check]` or `verify`)"
+            "unknown command `{other}` (expected `serve`, `worker`, `migrate`, `rotate-keys [--check]`, `verify` or `health`)"
         ),
     }
     let worker_only = std::env::args().nth(1).as_deref() == Some("worker");
@@ -106,4 +110,21 @@ async fn shutdown_signal() {
     #[cfg(not(unix))]
     let terminate = std::future::pending::<()>();
     tokio::select! { _ = ctrl_c => {}, _ = terminate => {} }
+}
+
+/// `crm-api health`: asks the server on this machine whether it is alive (exit code 0 if so).
+async fn health_probe() -> anyhow::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let port =
+        std::env::var("BIND_ADDR").ok().and_then(|a| a.parse::<std::net::SocketAddr>().ok()).map_or(8080, |a| a.port());
+    let probe = async {
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+        stream.write_all(b"GET /health/live HTTP/1.0\r\nHost: localhost\r\n\r\n").await?;
+        let mut head = [0u8; 12];
+        stream.read_exact(&mut head).await?;
+        anyhow::Ok(head)
+    };
+    let head = tokio::time::timeout(std::time::Duration::from_secs(3), probe).await.context("timed out")??;
+    anyhow::ensure!(head.starts_with(b"HTTP/1.") && &head[9..12] == b"200", "not healthy");
+    Ok(())
 }

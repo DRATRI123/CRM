@@ -15,6 +15,7 @@ import { useTheme } from "@/lib/theme";
 
 import { CommandPalette } from "./command-palette";
 import { CompanySwitcher } from "./company-switcher";
+import { OfflineBanner } from "./offline-banner";
 import { UserMenu } from "./user-menu";
 import { NotificationBell } from "@/components/notifications/bell";
 
@@ -209,6 +210,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <UserMenu />
           </div>
         </header>
+        <OfflineBanner />
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-10 print:max-w-none print:p-0">{children}</main>
       </div>
 

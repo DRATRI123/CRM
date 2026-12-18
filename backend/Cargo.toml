@@ -2,7 +2,7 @@
 name = "crm-api"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 publish = false
 description = "Multi-company CRM & business platform — core API (modular monolith)"
 

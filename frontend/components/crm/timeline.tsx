@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useState, type FormEvent } from "react";
-import { CalendarClock, Mail, MessageSquareText, Pencil, PhoneCall, Sparkles, Trash2, Users2, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { CalendarClock, CloudUpload, Mail, MessageSquareText, Pencil, PhoneCall, Sparkles, Trash2, Users2, type LucideIcon } from "lucide-react";
 
 import { MemberAvatar } from "@/components/org/member-avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -14,9 +15,12 @@ import { Tabs } from "@/components/ui/tabs";
 import type { Activity, ActivityKind } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useCompany } from "@/lib/company";
-import { ENTRY_KINDS, eventMessage, query, toLocalInput, type EntryKind } from "@/lib/crm";
+import { ENTRY_KINDS, eventMessage, toLocalInput, type EntryKind } from "@/lib/crm";
 import { toFormErrors } from "@/lib/form";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { useOffline } from "@/lib/offline/context";
+import { isQueued } from "@/lib/offline/engine";
+import { timelinePath } from "@/lib/offline/paths";
 import { useResource } from "@/lib/use-resource";
 
 const ICONS: Record<ActivityKind, LucideIcon> = {
@@ -50,14 +54,30 @@ export function Timeline({
   version?: number;
 }) {
   const { t, formatDateTime, formatRelative } = useI18n();
+  const { entries } = useOffline();
+  const waiting = entries.filter(
+    (e) =>
+      e.method === "POST" &&
+      e.path === "/api/v1/crm/activities" &&
+      ((leadId && e.body?.lead_id === leadId) ||
+        (customerId && e.body?.customer_id === customerId) ||
+        (opportunityId && e.body?.opportunity_id === opportunityId)),
+  );
   const { api, active } = useCompany();
   const [filter, setFilter] = useState<"all" | ActivityKind>("all");
   const fetcher = useCallback(
-    () => api<Activity[]>(`/api/v1/crm/timeline${query({ lead_id: leadId, customer_id: customerId, opportunity_id: opportunityId, kind: filter === "all" ? undefined : filter })}`),
+    () => api<Activity[]>(timelinePath({ leadId, customerId, opportunityId, kind: filter === "all" ? undefined : filter })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` only forces a reload
     [api, leadId, customerId, opportunityId, filter, version],
   );
   const { data, loading, error, reload, setData } = useResource(active ? fetcher : null);
+  // Notes written offline appear in the timeline once they have been sent.
+  const waitingCount = waiting.length;
+  const lastWaiting = useRef(waitingCount);
+  useEffect(() => {
+    if (waitingCount < lastWaiting.current) void reload();
+    lastWaiting.current = waitingCount;
+  }, [waitingCount, reload]);
   const [more, setMore] = useState(false);
   const [exhausted, setExhausted] = useState(false);
 
@@ -79,6 +99,7 @@ export function Timeline({
       await api("/api/v1/crm/activities", {
         method: "POST",
         body: { lead_id: leadId, customer_id: customerId, opportunity_id: opportunityId, kind, body, occurred_at: when ? new Date(when).toISOString() : undefined },
+        offline: { label: t("offline.label.activity", { kind: t(`crm.kind.${kind}`), text: body.trim().slice(0, 60) }) },
       });
       setBody("");
       setWhen("");
@@ -86,6 +107,11 @@ export function Timeline({
       await reload();
       onChanged?.();
     } catch (err) {
+      if (isQueued(err)) {
+        setBody("");
+        setWhen("");
+        return;
+      }
       setFormError(toFormErrors(err).form ?? Object.values(toFormErrors(err).fields)[0]);
     } finally {
       setBusy(false);
@@ -128,7 +154,7 @@ export function Timeline({
     setMore(true);
     try {
       const older = await api<Activity[]>(
-        `/api/v1/crm/timeline${query({ lead_id: leadId, customer_id: customerId, opportunity_id: opportunityId, kind: filter === "all" ? undefined : filter, before: last.occurred_at })}`,
+        timelinePath({ leadId, customerId, opportunityId, kind: filter === "all" ? undefined : filter, before: last.occurred_at }),
       );
       if (older.length < 50) setExhausted(true);
       setData((prev) => [...(prev ?? []), ...older.filter((o) => !prev?.some((p) => p.id === o.id))]);
@@ -193,6 +219,19 @@ export function Timeline({
           ))}
         </select>
       </div>
+      {waiting.length > 0 && (
+        <ul className="flex flex-col gap-2 border-b border-border px-4 py-3" aria-label={t("offline.waiting")}>
+          {waiting.map((e) => (
+            <li key={e.id} className="flex items-start gap-2 text-[13px] text-ink-muted">
+              <CloudUpload className="mt-0.5 size-4 shrink-0 text-ink-subtle" aria-hidden />
+              <span className="min-w-0 flex-1 break-words">{String(e.body?.body ?? "")}</span>
+              <Badge tone={e.status === "pending" ? "neutral" : "danger"}>
+                {e.status === "pending" ? t("offline.status.pending") : t("offline.status.failed")}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
       {error ? (
         <div className="p-4">
           <Alert tone="danger">{toFormErrors(error).form}</Alert>

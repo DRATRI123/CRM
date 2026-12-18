@@ -249,6 +249,13 @@ Permissions: `integrations.api_keys.create` (admins, managers), `integrations.ap
 
 `crm-api verify` checks that every applied migration matches the binary, that every table with a `company_id` has row-level security enabled (partitions inherit it from their parent), that the runtime role exists, and that every encrypted value opens with the configured keys.
 
+## Phase 12b — offline sync (no schema changes)
+
+Offline sync needs nothing new in the database. It relies on two existing mechanisms:
+
+- **Record `version` columns.** A queued edit carries the version it was based on, and the API answers `409` if the record moved on. The client then merges against the current record.
+- **The `idempotency_keys` table from 12a.** Every queued write carries an `Idempotency-Key`, so a write that reached the server before the connection dropped is not applied twice when it is retried.
+
 ## Retention
 
 * `audit_logs`: per company, 1–10 years (default 7); platform entries 7 years; monthly partitions older than 10 years are dropped.

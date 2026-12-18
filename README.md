@@ -2,7 +2,7 @@
 
 A business operating system for groups of companies: CRM, sales, HR, projects, no-code customisation, automation and AI, with strict per-company data isolation.
 
-**Status:** Phases 1–12a complete; 12b (offline sync, security review, deployment) next. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status:** All twelve phases complete. See [docs/ROADMAP.md](docs/ROADMAP.md); to run it for real, [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); the security review is in [docs/SECURITY.md](docs/SECURITY.md).
 
 | Path | What |
 |---|---|
@@ -30,11 +30,20 @@ Add `--profile observability` for Prometheus (http://localhost:9090, with the al
 | `crm-api migrate` | Apply migrations (owner role, `MIGRATION_DATABASE_URL`) |
 | `crm-api verify` | Check migrations, row-level security on every company table, the runtime role and that every encrypted value opens; prints JSON, exits non-zero on failure |
 | `crm-api rotate-keys [--check]` | Re-seal encrypted values with the current data key (or only count them per key) |
+| `crm-api health` | Exit 0 if the API on this machine answers `/health/live` (the container healthcheck) |
 | `infra/backup/backup.sh` | Consistent compressed dump + checksum, retention, optional S3 copy |
 | `infra/backup/restore-drill.sh` | Restore the latest dump into a scratch database, verify it, report the time |
 | `infra/loadtest/loadtest.py` | Load test with p50/p95/p99 and error-rate thresholds |
 
 Procedures (deploy, rollback, key rotation, incidents) are in [docs/RUNBOOKS.md](docs/RUNBOOKS.md).
+
+## Production
+
+Tag a release (`git tag v1.0.0 && git push --tags`): the release workflow publishes `crm-api`, `crm-web` and `crm-intelligence` images to the GitHub Container Registry. `infra/production` runs them on one host behind Caddy (automatic HTTPS, one domain for the app and its API). Step by step: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Working offline
+
+People can turn on offline use per device (**Offline & sync** in the user menu). The app then opens without a network (a service worker keeps its pages), records they open are kept on the device, and **Download my work** fetches their leads, customers and open tasks ahead of time. Edits, notes, task status changes and comments made offline wait on the device and are sent when the connection returns. If someone else changed the same record meanwhile, fields only one side changed are merged; for a field both changed, the person chooses which value to keep. Signing out removes everything kept on the device.
 
 ## Local development
 
@@ -122,7 +131,8 @@ Webhooks post JSON with `X-Ledger-Event`, `X-Ledger-Delivery` and `X-Ledger-Sign
 | `PUBLIC_WEB_URL` | api | `http://localhost:3000` — base for links in emails |
 | `ACCESS_TOKEN_TTL_SECS`, `SESSION_TTL_DAYS` | api | `900`, `30` |
 | `MAX_FAILED_LOGINS`, `LOCKOUT_MINUTES` | api | `5`, `15` |
-| `ALLOW_SIGNUP`, `SECURE_COOKIES`, `TRUST_PROXY` | api | `true`, `false` (forced on in production), `false` |
+| `ALLOW_SIGNUP`, `SECURE_COOKIES` | api | `true`, `false` (forced on in production) |
+| `TRUST_PROXY`, `TRUSTED_PROXY_HOPS` | api | `false`, `1` — behind reverse proxies, read the client address from `X-Forwarded-For`, counting this many of our proxies from the right (entries further left are client-supplied and ignored) |
 | `INTELLIGENCE_INTERNAL_SECRET` | intelligence, api | required by the service, ≥ 32 chars; the api uses the same value to sign internal calls |
 | `INTELLIGENCE_URL` | api | unset → forecasts answer 503 with a clear message; e.g. `http://localhost:8090` |
 | `ANTHROPIC_API_KEY` | intelligence | unset → the assistant page explains it is off; everything else works |
@@ -133,4 +143,5 @@ Webhooks post JSON with `X-Ledger-Event`, `X-Ledger-Delivery` and `X-Ledger-Sign
 | `MAX_UPLOAD_BYTES` | api | `26214400` (25 MB) per document upload or import file |
 | `WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | api | `true` outside production, `false` in production: lets webhooks target http and private addresses (local testing only) |
 | `TWILIO_API_BASE`, `WHATSAPP_API_BASE` | api | `https://api.twilio.com`, `https://graph.facebook.com/v21.0`; override only for a sandbox (https in production) |
-| `NEXT_PUBLIC_API_URL` | web | `http://localhost:8080` |
+| `NEXT_PUBLIC_API_URL` | web | `http://localhost:8080`; empty = the API is on the web app's own origin (production behind Caddy). Set at build time |
+| `BUILD_ID` | web | a timestamp — names the build so the offline service worker refreshes its saved pages on each deploy |

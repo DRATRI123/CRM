@@ -1,0 +1,131 @@
+# Production stack on one host:
+#   cp infra/production/env.example infra/production/.env   # fill in every value
+#   docker compose -f infra/production/compose.yml --env-file infra/production/.env up -d
+# See docs/DEPLOYMENT.md. Only Caddy publishes ports (80/443); everything else is internal.
+name: crm-prod
+
+x-api-env: &api-env
+  APP_ENV: production
+  LOG_FORMAT: json
+  DATABASE_URL: postgres://crm_app:${CRM_APP_PASSWORD:?}@postgres/crm
+  DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-20}
+  JWT_SECRET: ${JWT_SECRET:?}
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?}
+  DATA_ENCRYPTION_KEY_ID: ${DATA_ENCRYPTION_KEY_ID:-k1}
+  DATA_ENCRYPTION_PREVIOUS_KEYS: ${DATA_ENCRYPTION_PREVIOUS_KEYS:-}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
+  SMTP_URL: ${SMTP_URL:?}
+  MAIL_FROM: ${MAIL_FROM:?}
+  PUBLIC_WEB_URL: https://${CRM_DOMAIN:?}
+  CORS_ALLOWED_ORIGINS: https://${CRM_DOMAIN:?}
+  # Caddy is the one proxy in front of the API; it sets X-Forwarded-For to the peer address.
+  TRUST_PROXY: "true"
+  TRUSTED_PROXY_HOPS: "1"
+  ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
+  STORAGE_BACKEND: s3
+  S3_ENDPOINT: ${S3_ENDPOINT:?}
+  S3_BUCKET: ${S3_BUCKET:?}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+  INTELLIGENCE_URL: http://intelligence:8090
+  INTELLIGENCE_INTERNAL_SECRET: ${INTELLIGENCE_INTERNAL_SECRET:?}
+  METRICS_TOKEN: ${METRICS_TOKEN:?}
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      CRM_DOMAIN: ${CRM_DOMAIN:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      CRM_OWNER_PASSWORD: ${CRM_OWNER_PASSWORD:?}
+      CRM_APP_PASSWORD: ${CRM_APP_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../postgres/init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?}"]
+    volumes: [redis:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+
+  # Applies migrations with the owner role, then exits. The API never holds that role.
+  migrate:
+    image: ${CRM_IMAGE_REGISTRY:?}/crm-api:${CRM_VERSION:?}
+    command: ["crm-api", "migrate"]
+    environment:
+      <<: *api-env
+      MIGRATION_DATABASE_URL: postgres://crm_owner:${CRM_OWNER_PASSWORD:?}@postgres/crm
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: ${CRM_IMAGE_REGISTRY:?}/crm-api:${CRM_VERSION:?}
+    restart: unless-stopped
+    environment: *api-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  intelligence:
+    image: ${CRM_IMAGE_REGISTRY:?}/crm-intelligence:${CRM_VERSION:?}
+    restart: unless-stopped
+    environment:
+      INTELLIGENCE_ENV: production
+      INTELLIGENCE_INTERNAL_SECRET: ${INTELLIGENCE_INTERNAL_SECRET:?}
+      INTELLIGENCE_CORE_API_URL: http://api:8080
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+
+  web:
+    # Built with an empty NEXT_PUBLIC_API_URL: it calls the API on its own origin through Caddy.
+    image: ${CRM_IMAGE_REGISTRY:?}/crm-web:${CRM_VERSION:?}
+    restart: unless-stopped
+
+  # Nightly from the host's cron:  docker compose -f infra/production/compose.yml --env-file … run --rm backup
+  # Dumps land in BACKUP_HOST_DIR (copy them off the host; see docs/RUNBOOKS.md#backups).
+  backup:
+    image: postgres:16-alpine
+    profiles: [ops]
+    entrypoint: ["bash", "/opt/backup/backup.sh"]
+    environment:
+      BACKUP_DATABASE_URL: postgres://crm_owner:${CRM_OWNER_PASSWORD:?}@postgres/crm
+      BACKUP_DIR: /backups
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ../backup:/opt/backup:ro
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redis:
+  caddy-data:
+  caddy-config:

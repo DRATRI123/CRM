@@ -14,6 +14,7 @@ import { useAuth } from "@/lib/auth";
 import { useCompany } from "@/lib/company";
 import { fieldMessage, toFormErrors, type FormErrors } from "@/lib/form";
 import { useI18n } from "@/lib/i18n";
+import { applyPatch, isQueued } from "@/lib/offline/engine";
 
 import { DuplicateHint } from "./duplicates";
 import { OwnerSelect } from "./owner-select";
@@ -111,14 +112,24 @@ export function LeadSheet({
     };
     try {
       const saved = lead
-        ? await api<Lead>(`/api/v1/leads/${lead.id}`, { method: "PATCH", body: { ...common, version: lead.version } })
+        ? await api<Lead>(`/api/v1/leads/${lead.id}`, {
+            method: "PATCH",
+            body: { ...common, version: lead.version },
+            offline: { label: t("offline.label.editLead", { name: lead.full_name }), base: lead },
+          })
         : await api<Lead>("/api/v1/leads", {
             method: "POST",
             body: { ...common, owner_user_id: canAssign ? form.owner_user_id : undefined, allow_duplicate: anyway },
+            offline: { label: t("offline.label.newLead", { name: form.full_name }) },
           });
       onSaved(saved);
       onClose();
     } catch (ex) {
+      if (isQueued(ex)) {
+        if (lead) onSaved(applyPatch(lead, common));
+        onClose();
+        return;
+      }
       setErrors(toFormErrors(ex));
     } finally {
       setBusy(false);

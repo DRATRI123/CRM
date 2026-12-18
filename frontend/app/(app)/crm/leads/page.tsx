@@ -22,14 +22,14 @@ import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
 import type { Lead, Paged } from "@/lib/api";
 import { useCompany } from "@/lib/company";
-import { LEAD_STATUSES, query, statusTone } from "@/lib/crm";
+import { LEAD_STATUSES, statusTone } from "@/lib/crm";
+import { LEADS_PER_PAGE as PER_PAGE, leadListPath } from "@/lib/offline/paths";
 import { toFormErrors } from "@/lib/form";
 import { formatMoney } from "@/lib/hr";
 import { useI18n } from "@/lib/i18n";
 import { useResource } from "@/lib/use-resource";
 
 type View = "open" | "mine" | "unassigned" | "all";
-const PER_PAGE = 25;
 
 export default function LeadsPage() {
   const { t, locale, formatRelative } = useI18n();
@@ -56,19 +56,7 @@ export default function LeadsPage() {
   const allowed = can("crm.leads.view");
   const fetcher = useCallback(
     () =>
-      api<Paged<Lead>>(
-        `/api/v1/leads${query({
-          q: debounced,
-          status: status || (view === "all" ? "all" : "open"),
-          owner: view === "mine" ? "me" : view === "unassigned" ? "unassigned" : undefined,
-          source_id: source,
-          tag,
-          sort,
-          custom: cl.param,
-          page,
-          per_page: PER_PAGE,
-        })}`,
-      ),
+      api<Paged<Lead>>(leadListPath({ q: debounced, status, view, source, tag, sort, custom: cl.param, page })),
     [api, debounced, status, view, source, tag, sort, cl.param, page],
   );
   const leads = useResource(active && allowed ? fetcher : null);

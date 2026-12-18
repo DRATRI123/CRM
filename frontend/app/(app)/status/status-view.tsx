@@ -6,7 +6,7 @@ import { Database, RefreshCw, Server, ShieldAlert, Tag } from "lucide-react";
 import { Badge, StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { API_URL, ApiError, apiRequest, fetchReadiness, type HealthStatus, type Meta, type Permission } from "@/lib/api";
+import { apiBase, ApiError, apiRequest, fetchReadiness, type HealthStatus, type Meta, type Permission } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
 type State =
@@ -94,7 +94,7 @@ export function StatusView() {
         <div role="alert" className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <div>
-            {state.error.code === "network" ? t("status.error.network", { url: API_URL }) : state.error.message}
+            {state.error.code === "network" ? t("status.error.network", { url: apiBase() }) : state.error.message}
             {state.error.requestId && <div className="mt-1 font-mono text-xs opacity-75">request_id: {state.error.requestId}</div>}
           </div>
         </div>

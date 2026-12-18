@@ -3,17 +3,26 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { CloudOff, LogOut, ShieldCheck, UserRound } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/lib/auth";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { useI18n } from "@/lib/i18n";
+import { useOffline } from "@/lib/offline/context";
 
 export function UserMenu() {
   const { t } = useI18n();
   const { me, logout } = useAuth();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const { entries } = useOffline();
+  const [confirming, setConfirming] = useState(false);
+  const signOut = async () => {
+    setConfirming(false);
+    await logout();
+    router.replace("/login");
+  };
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -63,6 +72,10 @@ export function UserMenu() {
             <ShieldCheck className="size-4" aria-hidden />
             {t("nav.security")}
           </Link>
+          <Link role="menuitem" href="/account/offline" className={item} onClick={() => setOpen(false)}>
+            <CloudOff className="size-4" aria-hidden />
+            {t("offline.title")}
+          </Link>
           <div className="my-1 h-px bg-border" />
           <button
             role="menuitem"
@@ -70,8 +83,9 @@ export function UserMenu() {
             className={cn(item, "hover:text-danger")}
             onClick={async () => {
               setOpen(false);
-              await logout();
-              router.replace("/login");
+              // Signing out removes this person's data from the device, unsent changes included.
+              if (entries.length) setConfirming(true);
+              else await signOut();
             }}
           >
             <LogOut className="size-4" aria-hidden />
@@ -79,6 +93,14 @@ export function UserMenu() {
           </button>
         </div>
       )}
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={signOut}
+        title={t("offline.signOut.title")}
+        description={t("offline.signOut.hint", { n: entries.length })}
+        confirmLabel={t("user.signOut")}
+      />
     </div>
   );
 }

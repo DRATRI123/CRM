@@ -20,7 +20,7 @@ import { TaskRow } from "@/components/work/task-card";
 import { TaskSheet, type TaskPreset } from "@/components/work/task-sheet";
 import type { TaskPage, TaskStatus } from "@/lib/api";
 import { useCompany } from "@/lib/company";
-import { query } from "@/lib/crm";
+import { taskListPath } from "@/lib/offline/paths";
 import { toFormErrors } from "@/lib/form";
 import { useI18n } from "@/lib/i18n";
 import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/work";
@@ -61,7 +61,7 @@ function TasksView() {
   const assignee = who === "me" ? "me" : undefined;
   const cl = useCustomListState("task");
   const fetcher = useCallback(
-    () => api<TaskPage>(`/api/v1/tasks${query({ assignee, status, priority, project_id: projectId, due, sort, q: debounced, custom: cl.param, page, per_page: 50 })}`),
+    () => api<TaskPage>(taskListPath({ assignee, status, priority, projectId, due, sort, q: debounced, custom: cl.param, page })),
     [api, assignee, status, priority, projectId, due, sort, debounced, cl.param, page],
   );
   const list = useResource(active && allowed && view === "list" ? fetcher : null);

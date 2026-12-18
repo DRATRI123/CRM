@@ -21,12 +21,11 @@ import { Select } from "@/components/ui/select";
 import type { Customer, Paged, Segment } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useCompany } from "@/lib/company";
-import { query } from "@/lib/crm";
+import { CUSTOMERS_PER_PAGE as PER_PAGE, customerListPath } from "@/lib/offline/paths";
 import { toFormErrors } from "@/lib/form";
 import { useI18n } from "@/lib/i18n";
 import { useResource } from "@/lib/use-resource";
 
-const PER_PAGE = 25;
 
 function CustomersList() {
   const { t, formatRelative } = useI18n();
@@ -55,9 +54,7 @@ function CustomersList() {
   const allowed = can("crm.customers.view");
   const fetcher = useCallback(
     () =>
-      api<Paged<Customer>>(
-        `/api/v1/customers${query({ q: debounced, kind, status, owner: mine ? "me" : undefined, tag, segment_id: segment, sort, custom: cl.param, page, per_page: PER_PAGE })}`,
-      ),
+      api<Paged<Customer>>(customerListPath({ q: debounced, kind, status, mine, tag, segment, sort, custom: cl.param, page })),
     [api, debounced, kind, status, mine, tag, segment, sort, cl.param, page],
   );
   const customers = useResource(active && allowed ? fetcher : null);

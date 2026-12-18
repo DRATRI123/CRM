@@ -60,8 +60,10 @@ pub struct Config {
     pub mail_from: String,
     /// Public URL of the web app, used in links sent by email.
     pub public_web_url: String,
-    /// Trust `X-Forwarded-For` (only when running behind a known reverse proxy).
-    pub trust_proxy: bool,
+    /// How many reverse proxies of ours sit in front of the API (0: none, `X-Forwarded-For` is ignored).
+    /// The client address is the entry that many places from the right: those entries are written by
+    /// our proxies, anything further left comes from the client and can be forged.
+    pub trusted_proxy_hops: usize,
     /// Intelligence service (forecasting, AI). Optional: features that need it report it as unavailable.
     pub intelligence: Option<IntelligenceConfig>,
     /// Where uploaded files are kept.
@@ -222,7 +224,7 @@ impl Config {
             smtp_url: var("SMTP_URL"),
             mail_from: var("MAIL_FROM").unwrap_or_else(|| "Ledger <no-reply@localhost>".into()),
             public_web_url: var("PUBLIC_WEB_URL").unwrap_or_else(|| "http://localhost:3000".into()),
-            trust_proxy: parse("TRUST_PROXY", false)?,
+            trusted_proxy_hops: if parse("TRUST_PROXY", false)? { parse("TRUSTED_PROXY_HOPS", 1usize)? } else { 0 },
             intelligence: match (var("INTELLIGENCE_URL"), var("INTELLIGENCE_INTERNAL_SECRET")) {
                 (None, _) => None,
                 (Some(_), None) => bail!("INTELLIGENCE_INTERNAL_SECRET is required with INTELLIGENCE_URL"),

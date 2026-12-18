@@ -15,6 +15,7 @@ import { useAuth } from "@/lib/auth";
 import { useCompany } from "@/lib/company";
 import { fieldMessage, toFormErrors, type FormErrors } from "@/lib/form";
 import { useI18n } from "@/lib/i18n";
+import { applyPatch, isQueued } from "@/lib/offline/engine";
 
 import { DuplicateHint } from "./duplicates";
 import { OwnerSelect } from "./owner-select";
@@ -114,14 +115,24 @@ export function CustomerSheet({
     };
     try {
       const saved = customer
-        ? await api<CustomerDetail>(`/api/v1/customers/${customer.id}`, { method: "PATCH", body: { ...common, version: customer.version } })
+        ? await api<CustomerDetail>(`/api/v1/customers/${customer.id}`, {
+            method: "PATCH",
+            body: { ...common, version: customer.version },
+            offline: { label: t("offline.label.editCustomer", { name: customer.display_name }), base: customer },
+          })
         : await api<CustomerDetail>("/api/v1/customers", {
             method: "POST",
             body: { ...common, address: form.address, owner_user_id: canAssign ? form.owner_user_id : undefined, allow_duplicate: anyway },
+            offline: { label: t("offline.label.newCustomer", { name: form.display_name }) },
           });
       onSaved(saved);
       onClose();
     } catch (ex) {
+      if (isQueued(ex)) {
+        if (customer) onSaved(applyPatch(customer as CustomerDetail, common));
+        onClose();
+        return;
+      }
       setErrors(toFormErrors(ex));
     } finally {
       setBusy(false);

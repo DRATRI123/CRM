@@ -16,6 +16,7 @@ import { useCompany } from "@/lib/company";
 import { daysBetween, expiryOf, fileKind, formatBytes, todayIso, type FileKind } from "@/lib/documents";
 import { useI18n } from "@/lib/i18n";
 import { useResource } from "@/lib/use-resource";
+import { recordDocumentsPath } from "@/lib/offline/paths";
 
 import { UploadDialog } from "./upload-dialog";
 
@@ -111,7 +112,7 @@ export function RecordDocuments({ recordType, recordId, className }: { recordTyp
   const { api, can } = useCompany();
   const [uploading, setUploading] = useState(false);
   const fetcher = useCallback(
-    () => api<DocumentPage>(`/api/v1/documents?record_type=${recordType}&record_id=${recordId}&per_page=50`),
+    () => api<DocumentPage>(recordDocumentsPath(recordType, recordId)),
     [api, recordType, recordId],
   );
   const { data, error, reload } = useResource(can("documents.files.view") || recordType === "employee" ? fetcher : null);

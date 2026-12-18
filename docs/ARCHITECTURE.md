@@ -153,7 +153,15 @@ Each future business module (crm, hr, projects, automation, …) is added as `ba
 * **Configuration**: 12-factor env vars, validated at startup; the process refuses to boot with weak secrets in `production`.
 * **Passwords**: Argon2id (Phase 2). **MFA**: TOTP + recovery codes (Phase 2).
 * **Rate limiting**: token bucket per IP and per user in Redis (Phase 2/12).
-* **Uploads**: client uploads directly to S3 via pre-signed URL scoped to `company/<id>/…`; api validates MIME/size, virus scan hook (Phase 11).
+* **Uploads**: files go through the API, which checks permission and size, detects the type from the content (allow-list) and stores the file privately under the company's prefix in S3-compatible storage. Downloads are served only by the API with a sandboxing CSP.
 * **Sensitive fields** (salary, bank details, API keys): encrypted at the application layer (AES-256-GCM, key from KMS/env, key-id stored with the ciphertext).
 * **Real time**: WebSocket per user; server publishes events on Redis pub/sub channel `company:<id>` filtered by permission before delivery.
-* **Offline/PWA**: IndexedDB stores are namespaced `user:<id>/company:<id>` and wiped on logout or company access revocation.
+* **Offline/PWA** (Phase 12b): opt-in per person and device.
+  * A service worker (`public/sw.js`) keeps the app's pages, network-first and cached per build, and its static assets, cache-first. It never touches `/api/`.
+  * The app keeps API data in IndexedDB (`crm-offline`), keyed by user and company: up to 1 500 recently read GET responses.
+  * Writes made offline wait in an ordered outbox with an idempotency key each, so a retry never applies twice.
+  * Sync (`lib/offline/engine.ts`) replays the outbox in order when the connection returns. On a `409` version conflict it fetches the current record and runs a three-way merge of base, mine and theirs:
+    * fields only one side changed are merged and resent automatically;
+    * fields both sides changed wait for the person to choose.
+  * Later changes to a held record wait behind it.
+  * Signing out wipes that user's stores; turning offline use off drops the cached records.

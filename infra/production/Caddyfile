@@ -1,0 +1,35 @@
+# One public origin for the whole product: the browser talks to the API on the same
+# domain, so the refresh cookie stays first-party and CORS has a single origin.
+# Caddy obtains and renews the TLS certificate for {$CRM_DOMAIN} by itself.
+{
+	email {$ACME_EMAIL}
+}
+
+{$CRM_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+	}
+
+	# The API (JSON, file downloads, inbound webhooks) and its health checks. /metrics stays internal.
+	@api path /api/* /health/*
+	handle @api {
+		request_body {
+			max_size 30MB
+		}
+		# Caddy replaces X-Forwarded-For with the peer's address (and only appends to it for
+		# proxies listed in `trusted_proxies`), so the API counts one hop (TRUSTED_PROXY_HOPS=1).
+		reverse_proxy api:8080
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

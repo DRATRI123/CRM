@@ -3,7 +3,16 @@
  * `ApiError` carrying the server's stable error `code` and `request_id`.
  */
 
+/**
+ * Where the API lives. Empty means the same origin as the web app (production behind one domain,
+ * see infra/production); unset falls back to the local development server.
+ */
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+
+/** The API's absolute address, for showing to people (examples, error messages). */
+export function apiBase(): string {
+  return API_URL || (typeof window === "undefined" ? "" : window.location.origin);
+}
 
 export type ErrorCode =
   | "bad_request"
@@ -64,6 +73,14 @@ export type RequestOptions = {
   responseType?: "json" | "blob";
   /** Send a file as the raw body (uploads); its name goes in `x-file-name`. */
   file?: Blob & { name?: string };
+  /** Extra request headers (e.g. Idempotency-Key). */
+  headers?: Record<string, string>;
+  /**
+   * This write may wait on the device while offline (when offline use is on):
+   * `label` describes it in the list of changes to sync; `base` is the record
+   * as the person saw it, for merging an edit with newer changes.
+   */
+  offline?: { label: string; base?: object };
 };
 
 export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -76,6 +93,7 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
   if (opts.companyId) headers["X-Company-Id"] = opts.companyId;
   if (opts.accessToken) headers["Authorization"] = `Bearer ${opts.accessToken}`;
   if (opts.csrf) headers["X-CSRF-Protection"] = "1";
+  Object.assign(headers, opts.headers);
   const doFetch = opts.fetchImpl ?? fetch;
   let res: Response;
   try {
