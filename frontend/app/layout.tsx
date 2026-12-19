@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono, Noto_Sans_Devanagari, Noto_Sans_Gujarati } from "next/font/google";
+import localFont from "next/font/local";
 import type { ReactNode } from "react";
 
 import { themeBootScript } from "@/lib/theme";
@@ -7,10 +7,12 @@ import { themeBootScript } from "@/lib/theme";
 import { Providers } from "./providers";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap" });
-const gujarati = Noto_Sans_Gujarati({ subsets: ["gujarati"], variable: "--font-gujarati", display: "swap", weight: ["400", "500", "600"] });
-const devanagari = Noto_Sans_Devanagari({ subsets: ["devanagari"], variable: "--font-devanagari", display: "swap", weight: ["400", "500", "600"] });
+// Shipped with the app (variable fonts, SIL Open Font License; see fonts/LICENSE.txt),
+// so building needs no download from Google Fonts and pages need no third party.
+const inter = localFont({ src: "./fonts/inter-latin-wght-normal.woff2", variable: "--font-inter", display: "swap", weight: "100 900" });
+const mono = localFont({ src: "./fonts/jetbrains-mono-latin-wght-normal.woff2", variable: "--font-jetbrains", display: "swap", weight: "100 800" });
+const gujarati = localFont({ src: "./fonts/noto-sans-gujarati-gujarati-wght-normal.woff2", variable: "--font-gujarati", display: "swap", weight: "100 900", preload: false });
+const devanagari = localFont({ src: "./fonts/noto-sans-devanagari-devanagari-wght-normal.woff2", variable: "--font-devanagari", display: "swap", weight: "100 900", preload: false });
 
 export const metadata: Metadata = {
   title: { default: "Ledger", template: "%s · Ledger" },
