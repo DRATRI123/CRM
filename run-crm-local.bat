@@ -2,18 +2,21 @@
 rem ===========================================================================
 rem  Ledger CRM - install and run everything on Windows WITHOUT Docker.
 rem
-rem    run-crm-local.bat          install what is missing, build, start, open browser
+rem    run-crm-local.bat          install what is missing, start, open browser
 rem    run-crm-local.bat stop     stop everything (your data is kept)
 rem    run-crm-local.bat status   show what is running
 rem    run-crm-local.bat logs     open the folder with the log files
-rem    run-crm-local.bat update   get the latest code (git pull), rebuild, restart
+rem    run-crm-local.bat update   get the latest code (git pull) and app, restart
 rem    run-crm-local.bat reset    DELETE all data and secrets, start from nothing
 rem
 rem  Downloads what is missing straight from the publishers (no winget, no
-rem  Docker): PostgreSQL, Node.js and Python into .local\tools; Rust and the
-rem  Microsoft C++ build tools (Windows asks for permission for those).
-rem  The first run downloads several GB and builds for 20-40 minutes; later
-rem  starts take seconds.
+rem  Docker): PostgreSQL, Node.js and Python into .local\tools, and the
+rem  ready-made Windows build of the API and web app that GitHub makes from
+rem  this project. The first run takes about 5-10 minutes; later starts take
+rem  seconds. Only if that build cannot be downloaded does it build from the
+rem  source code, which needs Rust and the Microsoft C++ build tools (installed
+rem  too; Windows asks first) and 20-40 minutes. To always build from source:
+rem    set CRM_BUILD_FROM_SOURCE=1
 rem
 rem  Everything this file creates stays in the .local folder next to it: the
 rem  database (its own PostgreSQL on port 5433), uploaded files, settings with
@@ -28,8 +31,15 @@ set "PGDATA=%LOCAL%\pgdata"
 set "SETTINGS=%LOCAL%\settings.env"
 set "VENV=%LOCAL%\pyenv"
 set "PGPORT=5433"
+set "APP=%LOCAL%\app"
 set "API_EXE=%ROOT%backend\target\release\crm-api.exe"
 set "WEB_DIR=%ROOT%frontend\.next\standalone"
+rem The ready-made build, once downloaded, is used in their place.
+if exist "%APP%\crm-api.exe" set "API_EXE=%APP%\crm-api.exe"
+if exist "%APP%\standalone\server.js" set "WEB_DIR=%APP%\standalone"
+rem Where the ready-made Windows build is published (change it for a fork).
+if not defined CRM_BUNDLE_REPO set "CRM_BUNDLE_REPO=dratri123/crm"
+set "BUNDLE_URL=https://github.com/%CRM_BUNDLE_REPO%/releases/download/windows-latest"
 set "TOOLS=%LOCAL%\tools"
 set "DL=%LOCAL%\downloads"
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -73,8 +83,6 @@ call :need_node
 if errorlevel 1 goto :fail
 call :need_python
 if errorlevel 1 goto :fail
-call :need_rust
-if errorlevel 1 goto :fail
 
 echo [2/6] Settings...
 call :ensure_settings
@@ -86,7 +94,7 @@ echo [3/6] Database...
 call :start_db
 if errorlevel 1 goto :fail
 
-echo [4/6] Building what is not built yet...
+echo [4/6] Getting the app ready...
 call :build
 if errorlevel 1 goto :fail
 
@@ -194,10 +202,11 @@ exit /b %errorlevel%
 
 :unzip
 rem  %1 = zip, %2 = folder. tar.exe ships with Windows 10 and 11; Expand-Archive is the fallback.
+rem  UZ_ONLY, if set, names the folders inside the zip to unpack (tar only).
 set "UZ_ZIP=%~1"
 set "UZ_DIR=%~2"
 if not exist "%UZ_DIR%" mkdir "%UZ_DIR%"
-tar -xf "%UZ_ZIP%" -C "%UZ_DIR%" >nul 2>nul
+tar -xf "%UZ_ZIP%" -C "%UZ_DIR%" %UZ_ONLY% >nul 2>nul
 if not errorlevel 1 exit /b 0
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; Expand-Archive -Force -LiteralPath $env:UZ_ZIP -DestinationPath $env:UZ_DIR"
 exit /b %errorlevel%
@@ -218,7 +227,10 @@ echo   Downloading PostgreSQL %PG_VERSION% (portable, about 300 MB)...
 call :download "https://get.enterprisedb.com/postgresql/postgresql-%PG_VERSION%-windows-x64-binaries.zip" "%DL%\pgsql.zip"
 if errorlevel 1 goto :pg_manual
 echo   Unpacking PostgreSQL...
+rem Only the server itself: pgAdmin, the documentation and debug symbols are skipped.
+set "UZ_ONLY=pgsql/bin pgsql/lib pgsql/share"
 call :unzip "%DL%\pgsql.zip" "%TOOLS%"
+set "UZ_ONLY="
 del /q "%DL%\pgsql.zip" >nul 2>nul
 call :find_pg
 if errorlevel 1 goto :pg_manual
@@ -433,6 +445,16 @@ rem ===========================================================================
 rem  Build (only what is missing, or everything after update)
 rem ===========================================================================
 :build
+call :get_bundle
+if errorlevel 1 goto :build_source
+set "API_EXE=%APP%\crm-api.exe"
+set "WEB_DIR=%APP%\standalone"
+goto :build_ai
+:build_source
+set "API_EXE=%ROOT%backend\target\release\crm-api.exe"
+set "WEB_DIR=%ROOT%frontend\.next\standalone"
+call :need_rust
+if errorlevel 1 exit /b 1
 if exist "%API_EXE%" if not defined FORCE_BUILD goto :build_ai
 echo   Building the API (Rust; 10-20 minutes the first time)...
 pushd "%ROOT%backend"
@@ -453,6 +475,7 @@ if errorlevel 1 (
   exit /b 1
 )
 :build_web
+if "%WEB_DIR%"=="%APP%\standalone" exit /b 0
 if exist "%WEB_DIR%\server.js" if not defined FORCE_BUILD exit /b 0
 echo   Building the web app (Node.js; a few minutes)...
 pushd "%ROOT%frontend"
@@ -470,6 +493,52 @@ exit /b 0
 :build_web_failed
 popd
 echo Building the web app failed. See .local\logs\build-web.log
+exit /b 1
+
+:get_bundle
+rem The ready-made API and web app for Windows, built by GitHub from this
+rem project (.github\workflows\windows-bundle.yml), checksum-checked.
+if defined CRM_BUILD_FROM_SOURCE exit /b 1
+if exist "%APP%\crm-api.exe" if exist "%APP%\standalone\server.js" if not defined FORCE_BUILD exit /b 0
+echo   Downloading the ready-made app...
+call :download "%BUNDLE_URL%/crm-windows-x64.txt" "%DL%\bundle.txt"
+if errorlevel 1 goto :bundle_failed
+set "B_SHA="
+set "B_COMMIT="
+for /f "usebackq tokens=1,2" %%a in ("%DL%\bundle.txt") do (
+  set "B_SHA=%%a"
+  set "B_COMMIT=%%b"
+)
+del /q "%DL%\bundle.txt" >nul 2>nul
+if not defined B_COMMIT goto :bundle_failed
+set "HAVE_COMMIT="
+if exist "%APP%\commit.txt" set /p HAVE_COMMIT=<"%APP%\commit.txt"
+if exist "%APP%\crm-api.exe" if "%HAVE_COMMIT%"=="%B_COMMIT%" (
+  echo   The ready-made app is already the latest.
+  exit /b 0
+)
+call :download "%BUNDLE_URL%/crm-windows-x64.zip" "%DL%\bundle.zip"
+if errorlevel 1 goto :bundle_failed
+call :verify "%DL%\bundle.zip" "%B_SHA%"
+if errorlevel 1 goto :bundle_failed
+if exist "%DL%\app" rmdir /s /q "%DL%\app"
+call :unzip "%DL%\bundle.zip" "%DL%\app"
+del /q "%DL%\bundle.zip" >nul 2>nul
+if not exist "%DL%\app\crm-api.exe" goto :bundle_failed
+if not exist "%DL%\app\standalone\server.js" goto :bundle_failed
+>"%DL%\app\commit.txt" echo %B_COMMIT%
+if exist "%APP%" rmdir /s /q "%APP%"
+move "%DL%\app" "%APP%" >nul
+if errorlevel 1 goto :bundle_failed
+exit /b 0
+:bundle_failed
+del /q "%DL%\bundle.zip" >nul 2>nul
+if exist "%DL%\app" rmdir /s /q "%DL%\app"
+if exist "%APP%\crm-api.exe" if exist "%APP%\standalone\server.js" (
+  echo   Could not get a newer ready-made app; keeping the one already here.
+  exit /b 0
+)
+echo   The ready-made app could not be downloaded; building from the source code instead.
 exit /b 1
 
 :migrate
