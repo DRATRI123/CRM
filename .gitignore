@@ -1,6 +1,8 @@
 # Rust
 backend/target/
 desktop/target/
+desktop-app/target/
+desktop-app/gen/
 # Python
 __pycache__/
 *.pyc

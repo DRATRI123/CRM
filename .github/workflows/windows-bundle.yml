@@ -9,7 +9,8 @@
 #                             (used by the first run: one download, no installs)
 #   LedgerCRM-Setup.exe       a Windows installer made from the full package, with
 #                             Start-menu and desktop shortcuts (desktop/installer.iss)
-# ledger-crm.exe (desktop/) runs it all from one window.
+# ledger-crm.exe (desktop/) runs it all from one console window; LedgerCRM.exe
+# (desktop-app/, Tauri) shows it in one app window and starts ledger-crm.exe.
 name: Windows bundle
 
 on:
@@ -39,6 +40,7 @@ jobs:
           workspaces: |
             backend
             desktop
+            desktop-app
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -54,6 +56,12 @@ jobs:
 
       - name: Build the launcher
         working-directory: desktop
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked
+
+      - name: Build the desktop app
+        working-directory: desktop-app
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked
@@ -114,6 +122,7 @@ jobs:
           "$F/tools/node/node.exe" --version
           # The installer starts the launcher from the top folder (next to tools\ and app\).
           cp desktop/target/release/ledger-crm.exe "$F/"
+          cp desktop-app/target/release/LedgerCRM.exe "$F/"
           (cd "$F" && 7z a -tzip -mx=7 ../crm-windows-x64-full.zip . > /dev/null)
           sha=$(sha256sum out/crm-windows-x64-full.zip | cut -d' ' -f1)
           echo "$sha $GITHUB_SHA" > out/crm-windows-x64-full.txt

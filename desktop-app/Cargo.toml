@@ -1,0 +1,26 @@
+[package]
+name = "ledger-crm-app"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Ledger CRM in its own window: starts the services, shows the app, stops them on close"
+publish = false
+
+[[bin]]
+name = "LedgerCRM"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1

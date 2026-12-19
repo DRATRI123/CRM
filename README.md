@@ -37,7 +37,9 @@ Keep `.env` safe. The database was created with its passwords, so the script ref
 
 Download **`LedgerCRM-Setup.exe`** from the repository's Releases page (release `windows-latest`) and run it. It installs for your Windows user only, with no administrator rights and no other programs to install. It adds **Ledger CRM** to the Start menu and, if you tick it, to the desktop.
 
-Click **Ledger CRM** to start it. The first start creates the database and asks for an optional Anthropic key; later starts take a few seconds. One small window shows that it is running and the app opens in its own window. Keep that small window open while you work (minimize it if you like). Press Enter in it to open the app again; close it, or type `q` and Enter, to stop. **Stop Ledger CRM** in the Start menu stops it too.
+Click **Ledger CRM** to start it. One window opens: it shows "Starting Ledger CRM" with what it is doing, then the app itself appears in the same window. The first start creates the database and takes a minute or two; later starts take a few seconds. Close the window (or **Ledger CRM → Quit**) to stop everything; it says "Stopping" while the database shuts down safely. Its menu has **Server setup** (email, Google sign-in, AI key), **Help & guide**, and the data and logs folders. If something stops it from starting, the window shows what went wrong with **Try again** and **Open the logs folder**.
+
+The window is a small Rust program built with [Tauri](https://tauri.app) (`desktop-app/`, `LedgerCRM.exe`). It uses Windows' built-in WebView2 (part of Windows 10 and 11) and runs the console launcher below with no console window. Links to other sites open in your normal browser. **Ledger CRM (console window)** in the Start menu starts the console launcher instead: a small window shows that it is running and the app opens in Edge or Chrome; keep it open while you work, press Enter in it to open the app again, and close it (or type `q` and Enter) to stop. **Stop Ledger CRM** in the Start menu stops either one.
 
 Your data, settings and logs live in `%LOCALAPPDATA%\LedgerCRM` (Start menu: **Ledger CRM data folder**). Installing a newer version, or uninstalling, keeps them.
 
@@ -146,6 +148,8 @@ INTELLIGENCE_INTERNAL_SECRET=$(openssl rand -hex 32) .venv/bin/uvicorn --factory
 # 4. Web
 cd frontend && npm install && npm run dev
 ```
+
+**The desktop window** (`desktop-app/`, Tauri 2): `cd desktop-app && cargo run`. It starts `ledger-crm` from next to itself; point `LEDGER_LAUNCHER` at another program to try it (anything that prints progress lines, prints `Ledger CRM is running: http://localhost:3000` when ready, and stops when its stdin closes). On Linux it needs `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev`.
 
 ## Tests
 

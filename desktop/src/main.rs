@@ -199,6 +199,14 @@ fn run(p: &Paths, args: &[String]) -> Res<()> {
     fs::create_dir_all(&p.logs).map_err(|e| format!("Cannot create {}: {e}", p.logs.display()))?;
     platform::kill_children_on_exit();
     platform::on_stop_request();
+    if !io::stdin().is_terminal() {
+        // Started by another program (the desktop app, a test, a service manager):
+        // it closes our stdin to stop us, also while we are still starting.
+        thread::spawn(|| {
+            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            STOP.store(true, Ordering::SeqCst);
+        });
+    }
     let _ = fs::create_dir_all(&p.home);
 
     let settings = ensure_settings(p)?;
@@ -255,8 +263,14 @@ fn run(p: &Paths, args: &[String]) -> Res<()> {
     }
     save_pids(p, &services);
 
-    print!("  Waiting for the app to answer");
-    let _ = io::stdout().flush();
+    // Dots on one line for a person; whole lines for a program reading our output.
+    let dots = io::stdout().is_terminal();
+    if dots {
+        print!("  Waiting for the app to answer");
+        let _ = io::stdout().flush();
+    } else {
+        step("Waiting for the app to answer");
+    }
     let end = Instant::now() + Duration::from_secs(300);
     loop {
         if http_ok(WEB_PORT, "/login") && http_ok(API_PORT, "/health/ready") {
@@ -277,11 +291,15 @@ fn run(p: &Paths, args: &[String]) -> Res<()> {
                 format!("The app did not answer within 5 minutes. Look in {} (api.log, web.log).", p.logs.display())
             });
         }
-        print!(".");
-        let _ = io::stdout().flush();
+        if dots {
+            print!(".");
+            let _ = io::stdout().flush();
+        }
         thread::sleep(Duration::from_secs(1));
     }
-    println!();
+    if dots {
+        println!();
+    }
     println!();
     println!("  Ledger CRM is running: {APP_URL}");
     println!("  Data, settings and logs: {}", p.home.display());
@@ -317,12 +335,8 @@ fn supervise(p: &Paths, env: &[(OsString, OsString)], services: &mut [Service]) 
             }
         });
     } else {
-        // Not interactive (a test, a service manager): stdin closing means stop.
-        thread::spawn(move || {
-            let mut sink = Vec::new();
-            let _ = io::stdin().lock().read_to_end(&mut sink);
-            let _ = tx.send("q".into());
-        });
+        // Not interactive: `run` watches stdin and sets STOP when it closes.
+        drop(tx);
     }
     while !STOP.load(Ordering::SeqCst) {
         match rx.recv_timeout(Duration::from_secs(1)) {

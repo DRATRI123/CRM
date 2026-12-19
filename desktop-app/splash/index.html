@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ledger CRM</title>
+  <link rel="stylesheet" href="splash.css">
+  <script src="splash.js" defer></script>
+</head>
+<body>
+  <main>
+    <img src="logo.png" alt="" width="56" height="56">
+    <h1 id="title">Starting Ledger CRM</h1>
+    <p id="status" role="status" aria-live="polite">Getting ready&hellip;</p>
+    <div id="spinner" class="spinner" aria-hidden="true"></div>
+    <p id="hint" class="hint">The first start sets up the database and takes a minute or two. Later starts take a few seconds.</p>
+    <section id="problem" hidden>
+      <pre id="details"></pre>
+      <p class="actions">
+        <a class="button primary" href="ledger-action://retry">Try again</a>
+        <a class="button" href="ledger-action://logs">Open the logs folder</a>
+      </p>
+    </section>
+  </main>
+</body>
+</html>
