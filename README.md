@@ -36,14 +36,13 @@ Keep `.env` safe. The database was created with its passwords, so the script ref
 ### Windows without Docker
 
 Double-click **`run-crm-local.bat`**. It does the following:
-1. Downloads whatever is missing straight from the publishers; winget and Docker are not needed. Node.js (checksum-checked), PostgreSQL 16 and Python 3.13 go into `.local\tools` for this project only.
-2. Downloads the ready-made Windows build of the API and web app (checksum-checked). GitHub builds it from this repository on every push (`.github/workflows/windows-bundle.yml`, release `windows-latest`), so your PC does not need Rust, the C++ build tools or a long build.
-3. Creates its own database on port 5433, so it does not clash with another PostgreSQL.
-4. Runs each service in its own minimized window, then opens http://localhost:3000.
+1. Downloads **one** ready-made package (about 140 MB, checksum-checked) with the API, the web app, Node.js, Python with the AI service installed, PostgreSQL 16 and the Microsoft C++ runtime. GitHub builds it from this repository on every push (`.github/workflows/windows-bundle.yml`, release `windows-latest`). Nothing is installed into Windows, and nothing asks for permission.
+2. Creates its own database on port 5433, so it does not clash with another PostgreSQL.
+3. Runs each service in its own minimized window, then opens http://localhost:3000.
 
-The first run takes about 5–10 minutes, mostly downloads; later starts take seconds. Only if the ready-made build cannot be downloaded does it build from source, which installs Rust and the Microsoft C++ build tools (Windows asks for permission) and takes 20–40 minutes; `set CRM_BUILD_FROM_SOURCE=1` before running forces that.
+The first run takes the download plus a minute or two; later starts take seconds. If the package cannot be downloaded, it fetches each tool from its publisher instead, and as a last resort builds from source (Rust and the Microsoft C++ build tools, 20–40 minutes). `set CRM_BUILD_FROM_SOURCE=1` before running forces a build from source.
 
-Everything it creates stays in the `.local` folder: downloaded tools and app, database, uploaded files, settings with generated secrets, and logs. It takes the same commands as `run-crm.bat` (`stop`, `status`, `logs`, `update`, `reset`). `update` gets the latest code and ready-made build; `reset` keeps the downloaded tools and app. Redis and S3 are not needed this way: rate limits are kept in memory and files on disk.
+Everything it creates stays in the `.local` folder: tools, app, database, uploaded files, settings with generated secrets, and logs. It takes the same commands as `run-crm.bat` (`stop`, `status`, `logs`, `update`, `reset`). `update` gets the latest code and the smaller app-only package (about 30 MB); `reset` keeps the tools and app. Redis and S3 are not needed this way: rate limits are kept in memory and files on disk.
 
 ## Run everything with Docker
 

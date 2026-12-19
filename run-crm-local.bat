@@ -9,11 +9,14 @@ rem    run-crm-local.bat logs     open the folder with the log files
 rem    run-crm-local.bat update   get the latest code (git pull) and app, restart
 rem    run-crm-local.bat reset    DELETE all data and secrets, start from nothing
 rem
-rem  Downloads what is missing straight from the publishers (no winget, no
-rem  Docker): PostgreSQL, Node.js and Python into .local\tools, and the
-rem  ready-made Windows build of the API and web app that GitHub makes from
-rem  this project. The first run takes about 5-10 minutes; later starts take
-rem  seconds. Only if that build cannot be downloaded does it build from the
+rem  The first run downloads ONE ready-made package (about 150 MB) that GitHub
+rem  builds from this project: the API and web app plus Node.js, Python with
+rem  the AI service installed, PostgreSQL 16 and the C++ runtime, all into
+rem  .local. Nothing is installed into Windows and nothing asks permission.
+rem  After the download, the first start takes a minute or two; later starts
+rem  take seconds. If that package cannot be downloaded, each tool is fetched
+rem  from its publisher instead (no winget, no Docker). If the ready-made app
+rem  cannot be downloaded either, it builds from the
 rem  source code, which needs Rust and the Microsoft C++ build tools (installed
 rem  too; Windows asks first) and 20-40 minutes. To always build from source:
 rem    set CRM_BUILD_FROM_SOURCE=1
@@ -30,6 +33,8 @@ set "LOGS=%LOCAL%\logs"
 set "PGDATA=%LOCAL%\pgdata"
 set "SETTINGS=%LOCAL%\settings.env"
 set "VENV=%LOCAL%\pyenv"
+set "AI_PY=%LOCAL%\pyenv\Scripts\python.exe"
+if exist "%LOCAL%\tools\python\crm-ai.txt" set "AI_PY=%LOCAL%\tools\python\python.exe"
 set "PGPORT=5433"
 set "APP=%LOCAL%\app"
 set "API_EXE=%ROOT%backend\target\release\crm-api.exe"
@@ -77,6 +82,7 @@ rem ===========================================================================
 :start
 if not exist "%LOGS%" mkdir "%LOGS%"
 echo [1/6] Checking the tools...
+call :get_full
 call :need_postgres
 if errorlevel 1 goto :fail
 call :need_node
@@ -132,7 +138,7 @@ echo Stopped. Your data is kept; run-crm-local.bat starts it again.
 goto :done
 
 :status
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:ROOT.TrimEnd('\'); $cl=@(Get-CimInstance Win32_Process | ForEach-Object { [string]$_.CommandLine } | Where-Object { $_.IndexOf($r, [StringComparison]::OrdinalIgnoreCase) -ge 0 }); foreach($s in @(@('API','crm-api\.exe'), @('Web','standalone\\server\.js'), @('AI','pyenv'))){ $on=@($cl | Where-Object { $_ -match $s[1] }).Count -gt 0; Write-Host (($s[0]+':').PadRight(11) + $(if($on){'running'}else{'stopped'})) }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:ROOT.TrimEnd('\'); $cl=@(Get-CimInstance Win32_Process | ForEach-Object { [string]$_.CommandLine } | Where-Object { $_.IndexOf($r, [StringComparison]::OrdinalIgnoreCase) -ge 0 }); foreach($s in @(@('API','crm-api\.exe'), @('Web','standalone\\server\.js'), @('AI','pyenv|tools\\python\\python\.exe'))){ $on=@($cl | Where-Object { $_ -match $s[1] }).Count -gt 0; Write-Host (($s[0]+':').PadRight(11) + $(if($on){'running'}else{'stopped'})) }"
 call :find_pg
 if errorlevel 1 goto :done
 "%PGBIN%\pg_ctl.exe" status -D "%PGDATA%" >nul 2>nul && (echo Database:  running) || (echo Database:  stopped)
@@ -186,10 +192,16 @@ rem  Python go into .local\tools for this project only; Rust goes into your user
 rem  profile, and the C++ build tools are installed for Windows (it asks first).
 rem ===========================================================================
 :download
-rem  %1 = address, %2 = file. TLS 1.2 and no progress bar (much faster in Windows PowerShell).
+rem  %1 = address, %2 = file. curl.exe (in Windows 10 and 11) is fast and shows
+rem  progress; Windows PowerShell, without its slow progress bar, is the fallback.
 set "DL_URL=%~1"
 set "DL_OUT=%~2"
 if not exist "%DL%" mkdir "%DL%"
+where curl.exe >nul 2>nul
+if errorlevel 1 goto :download_ps
+curl.exe -fL --retry 3 --retry-delay 2 --progress-bar -o "%DL_OUT%" "%DL_URL%"
+if not errorlevel 1 exit /b 0
+:download_ps
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { Invoke-WebRequest -UseBasicParsing -Uri $env:DL_URL -OutFile $env:DL_OUT; exit 0 } catch { Write-Host ('  Download failed: ' + $env:DL_URL + ' - ' + $_.Exception.Message); exit 1 }"
 exit /b %errorlevel%
 
@@ -212,6 +224,55 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='Sil
 exit /b %errorlevel%
 
 rem ---------------------------------------------------------------------------
+:get_full
+rem One download with everything (see .github\workflows\windows-bundle.yml),
+rem checksum-checked. Only on the first run; anything missing after it, or if
+rem it fails, is fetched tool by tool below.
+if defined CRM_BUILD_FROM_SOURCE exit /b 0
+if exist "%TOOLS%\full.txt" exit /b 0
+echo   Downloading the ready-made package (about 150 MB, once)...
+call :download "%BUNDLE_URL%/crm-windows-x64-full.txt" "%DL%\full.txt"
+if errorlevel 1 goto :full_failed
+set "F_SHA="
+set "F_COMMIT="
+for /f "usebackq tokens=1,2" %%a in ("%DL%\full.txt") do (
+  set "F_SHA=%%a"
+  set "F_COMMIT=%%b"
+)
+del /q "%DL%\full.txt" >nul 2>nul
+if not defined F_COMMIT goto :full_failed
+call :download "%BUNDLE_URL%/crm-windows-x64-full.zip" "%DL%\full.zip"
+if errorlevel 1 goto :full_failed
+call :verify "%DL%\full.zip" "%F_SHA%"
+if errorlevel 1 goto :full_failed
+echo   Unpacking...
+if exist "%DL%\full" rmdir /s /q "%DL%\full"
+call :unzip "%DL%\full.zip" "%DL%\full"
+del /q "%DL%\full.zip" >nul 2>nul
+if not exist "%DL%\full\app\crm-api.exe" goto :full_failed
+rem A database made earlier by another PostgreSQL version keeps that version.
+set "PGV="
+if exist "%PGDATA%\PG_VERSION" for /f "usebackq" %%v in ("%PGDATA%\PG_VERSION") do set "PGV=%%v"
+if defined PGV if not "%PGV%"=="16" rmdir /s /q "%DL%\full\tools\pgsql"
+if not exist "%TOOLS%" mkdir "%TOOLS%"
+for %%d in (node python pgsql) do if exist "%DL%\full\tools\%%d" (
+  if exist "%TOOLS%\%%d" rmdir /s /q "%TOOLS%\%%d"
+  move "%DL%\full\tools\%%d" "%TOOLS%\%%d" >nul
+)
+if exist "%APP%" rmdir /s /q "%APP%"
+move "%DL%\full\app" "%APP%" >nul
+rmdir /s /q "%DL%\full" >nul 2>nul
+>"%TOOLS%\full.txt" echo %F_COMMIT%
+set "API_EXE=%APP%\crm-api.exe"
+set "WEB_DIR=%APP%\standalone"
+if exist "%TOOLS%\python\crm-ai.txt" set "AI_PY=%TOOLS%\python\python.exe"
+exit /b 0
+:full_failed
+del /q "%DL%\full.zip" >nul 2>nul
+if exist "%DL%\full" rmdir /s /q "%DL%\full"
+echo   The ready-made package could not be downloaded; getting each tool instead.
+exit /b 0
+
 :find_pg
 set "PGBIN="
 if exist "%TOOLS%\pgsql\bin\pg_ctl.exe" set "PGBIN=%TOOLS%\pgsql\bin"
@@ -235,7 +296,8 @@ del /q "%DL%\pgsql.zip" >nul 2>nul
 call :find_pg
 if errorlevel 1 goto :pg_manual
 :need_vcredist
-rem PostgreSQL and the API need the Microsoft C++ runtime, which most PCs already have.
+rem PostgreSQL needs the Microsoft C++ runtime: next to it (the full package) or in Windows.
+if exist "%PGBIN%\vcruntime140.dll" if exist "%PGBIN%\msvcp140.dll" exit /b 0
 if exist "%SystemRoot%\System32\vcruntime140.dll" if exist "%SystemRoot%\System32\msvcp140.dll" exit /b 0
 echo   Installing the Microsoft Visual C++ runtime (Windows asks for permission)...
 call :download "https://aka.ms/vs/17/release/vc_redist.x64.exe" "%DL%\vc_redist.x64.exe"
@@ -300,7 +362,7 @@ if defined PY exit /b 0
 exit /b 1
 
 :need_python
-if exist "%VENV%\Scripts\python.exe" exit /b 0
+if exist "%AI_PY%" exit /b 0
 call :find_python
 if not errorlevel 1 exit /b 0
 echo   Downloading Python %PY_VERSION% (for this project only, into .local\tools\python)...
@@ -466,6 +528,16 @@ if not "%RC%"=="0" (
   exit /b 1
 )
 :build_ai
+if not "%AI_PY%"=="%TOOLS%\python\python.exe" goto :build_venv
+if not defined FORCE_BUILD goto :build_web
+echo   Updating the AI service's packages...
+"%AI_PY%" -m pip install --disable-pip-version-check -q "%ROOT%services\intelligence" > "%LOGS%\build-ai.log" 2>&1
+if errorlevel 1 (
+  echo Updating the AI service failed. See .local\logs\build-ai.log
+  exit /b 1
+)
+goto :build_web
+:build_venv
 if exist "%VENV%\Scripts\python.exe" if not defined FORCE_BUILD goto :build_web
 echo   Setting up the AI service (Python)...
 if not exist "%VENV%\Scripts\python.exe" %PY% -m venv "%VENV%" > "%LOGS%\build-ai.log" 2>&1
@@ -553,7 +625,7 @@ rem ===========================================================================
 :stop_services
 rem Finds this installation's service processes by their command lines (window titles are
 rem not reliable under Windows Terminal). The database is stopped separately with pg_ctl.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:ROOT.TrimEnd('\'); Get-CimInstance Win32_Process | Where-Object { $c=[string]$_.CommandLine; $c.IndexOf($r, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $c -match ' __(api|web|ai)\b|crm-api\.exe|pyenv|standalone\\server\.js' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:ROOT.TrimEnd('\'); Get-CimInstance Win32_Process | Where-Object { $c=[string]$_.CommandLine; $c.IndexOf($r, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $c -match ' __(api|web|ai)\b|crm-api\.exe|pyenv|tools\\python\\python\.exe|standalone\\server\.js' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 exit /b 0
 
 :svc_api
@@ -569,7 +641,7 @@ call :load_settings
 set "INTELLIGENCE_ENV=development"
 set "INTELLIGENCE_CORE_API_URL=http://127.0.0.1:8080"
 cd /d "%ROOT%services\intelligence"
-"%VENV%\Scripts\python.exe" -m uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8090 >> "%LOGS%\ai.log" 2>&1
+"%AI_PY%" -m uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8090 >> "%LOGS%\ai.log" 2>&1
 exit /b
 
 :svc_web
