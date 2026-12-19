@@ -43,19 +43,20 @@ pub async fn call_with_timeout(state: &AppState, path: &str, body: &Value, timeo
     let bytes = serde_json::to_vec(body).map_err(|e| AppError::Internal(e.into()))?;
     let ts = chrono::Utc::now().timestamp();
     let sig = internal_auth::sign(&cfg.secret, ts, "POST", path, &bytes);
-    let res = client()
+    let mut req = client()
         .post(format!("{}{path}", cfg.url))
         .timeout(timeout)
         .header("content-type", "application/json")
         .header(internal_auth::TIMESTAMP_HEADER, ts.to_string())
-        .header(internal_auth::SIGNATURE_HEADER, sig)
-        .body(bytes)
-        .send()
-        .await
-        .map_err(|e| {
-            tracing::warn!(error = %e, "intelligence service unreachable");
-            AppError::Unavailable("the intelligence service is unreachable".into())
-        })?;
+        .header(internal_auth::SIGNATURE_HEADER, sig);
+    // An AI key saved in the app travels only on these signed internal calls.
+    if let Some(key) = state.anthropic_key() {
+        req = req.header("x-anthropic-api-key", key);
+    }
+    let res = req.body(bytes).send().await.map_err(|e| {
+        tracing::warn!(error = %e, "intelligence service unreachable");
+        AppError::Unavailable("the intelligence service is unreachable".into())
+    })?;
     let status = res.status();
     if !status.is_success() {
         tracing::warn!(%status, path, "intelligence service error");

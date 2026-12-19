@@ -125,6 +125,7 @@ pub async fn app() -> Option<TestApp> {
         limiter: Arc::new(RateLimiter::memory()),
         mailer: Arc::new(Mailer::Memory(outbox.clone())),
         storage: Arc::new(crm_api::storage::Storage::memory()),
+        server: Arc::default(),
     };
     Some(TestApp { router: router(state.clone()), db, outbox, state })
 }

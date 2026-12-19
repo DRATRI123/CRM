@@ -90,20 +90,16 @@ pub async fn status(State(state): State<AppState>, mut ctx: CompanyCtx) -> AppRe
         .collect();
 
     Ok(Json(IntegrationStatus {
-        server: server_services(&state.config, ai),
+        server: server_services(&state.config, state.smtp_url(), state.google().is_some(), ai),
         company,
         signup_open: state.config.auth.allow_signup,
     }))
 }
 
-fn server_services(cfg: &Config, ai: ServiceStatus) -> Vec<ServiceStatus> {
+fn server_services(cfg: &Config, smtp: Option<String>, google: bool, ai: ServiceStatus) -> Vec<ServiceStatus> {
     vec![
-        ServiceStatus {
-            id: "email",
-            configured: cfg.smtp_url.is_some(),
-            detail: cfg.smtp_url.as_deref().and_then(smtp_host),
-        },
-        ServiceStatus { id: "google_sign_in", configured: cfg.google.is_some(), detail: None },
+        ServiceStatus { id: "email", configured: smtp.is_some(), detail: smtp.as_deref().and_then(smtp_host) },
+        ServiceStatus { id: "google_sign_in", configured: google, detail: None },
         ai,
         ServiceStatus {
             id: "storage",

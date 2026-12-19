@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback } from "react";
-import { Cloud, Gauge, KeyRound, Mail, MessageSquare, Smartphone, Sparkles, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import { Cloud, Gauge, KeyRound, Mail, MessageSquare, ServerCog, Smartphone, Sparkles, type LucideIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Alert } from "@/components/ui/field";
 import { SkeletonRows } from "@/components/ui/page";
+import { useAuth } from "@/lib/auth";
 import { useCompany } from "@/lib/company";
 import { actionError } from "@/lib/form";
 import { useI18n } from "@/lib/i18n";
@@ -30,6 +33,7 @@ const ICONS: Record<string, LucideIcon> = {
 export function SetupTab({ onOpenMessaging }: { onOpenMessaging?: () => void }) {
   const { t } = useI18n();
   const { api } = useCompany();
+  const { me } = useAuth();
   const fetcher = useCallback(() => api<IntegrationStatus>("/api/v1/integrations/status"), [api]);
   const { data, error } = useResource(fetcher);
 
@@ -39,9 +43,17 @@ export function SetupTab({ onOpenMessaging }: { onOpenMessaging?: () => void }) 
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
-        <div>
-          <h2 className="text-[15px] font-semibold">{t("int.setup.server")}</h2>
-          <p className="text-[13px] text-ink-muted">{t("int.setup.serverHint")}</p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-[15px] font-semibold">{t("int.setup.server")}</h2>
+            <p className="text-[13px] text-ink-muted">{t("int.setup.serverHint")}</p>
+          </div>
+          {me?.user.is_platform_admin && (
+            <Link href="/setup" className={buttonClass("primary", "sm")}>
+              <ServerCog className="size-3.5" aria-hidden />
+              {t("int.setup.openSetup")}
+            </Link>
+          )}
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           {data.server.map((s) => (

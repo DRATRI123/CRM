@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/cn";
 import { LOCALES, useI18n, type Locale } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
 import { useCompany } from "@/lib/company";
 import { activeHref, visibleNavigation } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
@@ -47,9 +48,10 @@ function SidebarNav({ compact, onNavigate }: { compact: boolean; onNavigate?: ()
   const pathname = usePathname();
   const { t } = useI18n();
   const { can } = useCompany();
+  const { me } = useAuth();
   return (
     <nav className="flex flex-col gap-5">
-      {visibleNavigation(can).map((section) => (
+      {visibleNavigation(can, !!me?.user.is_platform_admin).map((section) => (
         <div key={section.label}>
           {!compact && (
             <div className="mb-1.5 px-2.5 text-[11px] font-medium tracking-wider text-ink-subtle uppercase">

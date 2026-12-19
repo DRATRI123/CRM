@@ -1,7 +1,7 @@
 //! Outgoing email. SMTP in real deployments; a log sink for local
 //! development; an in-memory outbox for tests.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::header::ContentType};
 
@@ -21,6 +21,9 @@ pub enum Mailer {
     Log,
     /// Tests: collects messages.
     Memory(Arc<Mutex<Vec<OutgoingMail>>>),
+    /// Another mailer that can be swapped while the server runs (email set
+    /// up from the app takes effect without a restart).
+    Switchable(RwLock<Arc<Mailer>>),
 }
 
 impl Mailer {
@@ -34,8 +37,27 @@ impl Mailer {
         }
     }
 
+    pub fn switchable(inner: Mailer) -> Self {
+        Mailer::Switchable(RwLock::new(Arc::new(inner)))
+    }
+
+    /// Use `next` from now on. Only a switchable mailer changes; returns whether it did.
+    pub fn replace(&self, next: Mailer) -> bool {
+        match self {
+            Mailer::Switchable(slot) => {
+                *slot.write().expect("mailer lock") = Arc::new(next);
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub async fn send(&self, mail: OutgoingMail) -> anyhow::Result<()> {
         match self {
+            Mailer::Switchable(slot) => {
+                let inner = slot.read().expect("mailer lock").clone();
+                Box::pin(inner.send(mail)).await?;
+            }
             Mailer::Smtp { transport, from } => {
                 let msg = Message::builder()
                     .from(from.parse()?)

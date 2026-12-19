@@ -69,7 +69,7 @@ const topics: HelpTopic[] = [
       "A sales head asks which deals are stuck in one stage for more than two weeks.",
       "A trader asks for this quarter's top customers by order value.",
     ],
-    tips: ["It needs an AI key set by whoever runs the server (ANTHROPIC_API_KEY). Without it, everything else still works."],
+    tips: ["It needs an AI key, which the server administrator adds on the Server setup page. Without it, everything else still works."],
   },
   {
     href: "/dashboards",
@@ -202,7 +202,26 @@ const topics: HelpTopic[] = [
       "A webhook posts every new order to your accounting system.",
       "Patients get a WhatsApp reminder the day before their appointment.",
     ],
-    tips: ["The \"Server setup\" card at the top shows which services (email, Google sign-in, AI, storage) the server has, and how to set up the missing ones."],
+    tips: ["The \"Setup\" tab shows which services (email, Google sign-in, AI, storage) the server has, and how to set up the missing ones."],
+  },
+  {
+    href: "/setup",
+    title: "Server setup",
+    purpose: "Connect the services every company on this server shares: email sending, Sign in with Google and the AI assistant. Only the server administrator (the first account created) sees this page.",
+    steps: [
+      "Email: pick your provider (Gmail, Outlook, Zoho...), enter the mailbox address and its password (an App Password for Gmail), and a test address. Saving sends the test first, so a wrong password is caught straight away.",
+      "Google: create a Web OAuth client in Google Cloud, paste the redirect URI shown on the page, then paste the Client ID and secret here.",
+      "AI assistant: paste an Anthropic API key (it starts with sk-ant-).",
+    ],
+    useCases: [
+      "A clinic sends appointment reminders and password resets from its own Gmail address.",
+      "Staff sign in with their Google Workspace account instead of a separate password.",
+    ],
+    tips: [
+      "Passwords and keys are stored encrypted and never shown again; leave a password blank to keep the saved one.",
+      "Values saved here win over the settings file; Remove goes back to the settings file.",
+      "Lost the administrator account? On the server run \"crm-api make-admin you@example.com\".",
+    ],
   },
   {
     href: "/organisation/settings",
@@ -435,7 +454,7 @@ export function helpGroups(): HelpGroup[] {
     group("Modules & automation", ["/modules", "/automation"]),
     group("People & time", ["/hr"]),
     group("Organisation", ["/organisation", "/integrations"]),
-    group("Account & system", ["/account", "/status"]),
+    group("Account & system", ["/account", "/setup", "/status"]),
   ];
 }
 

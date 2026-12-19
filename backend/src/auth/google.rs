@@ -58,11 +58,7 @@ pub struct AuthProviders {
 #[utoipa::path(get, path = "/api/v1/auth/providers", tag = "auth",
     responses((status = 200, body = AuthProviders)))]
 pub async fn providers(State(state): State<AppState>) -> Json<AuthProviders> {
-    Json(AuthProviders {
-        password: true,
-        google: state.config.google.is_some(),
-        signup: state.config.auth.allow_signup,
-    })
+    Json(AuthProviders { password: true, google: state.google().is_some(), signup: state.config.auth.allow_signup })
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -90,7 +86,7 @@ pub async fn start(
     jar: CookieJar,
     Query(q): Query<StartQuery>,
 ) -> AppResult<(CookieJar, Redirect)> {
-    let google = state.config.google.as_ref().ok_or(AppError::NotFound)?;
+    let google = state.google().ok_or(AppError::NotFound)?;
     state.limiter.hit(&format!("google:start:ip:{}", meta.ip_key()), 30, 5 * MINUTE).await?;
 
     let flow = Flow {
@@ -109,7 +105,7 @@ pub async fn start(
         .path(FLOW_COOKIE_PATH)
         .max_age(time::Duration::minutes(FLOW_TTL_MINUTES))
         .build();
-    Ok((jar.add(cookie), Redirect::to(&authorization_url(google, &flow))))
+    Ok((jar.add(cookie), Redirect::to(&authorization_url(&google, &flow))))
 }
 
 fn authorization_url(google: &GoogleConfig, flow: &Flow) -> String {
@@ -151,7 +147,7 @@ pub async fn callback(
     let web = state.config.public_web_url.trim_end_matches('/').to_owned();
     let fail = |jar: CookieJar, code: &str| (jar, Redirect::to(&format!("{web}/login?google_error={code}")));
 
-    let Some(google) = state.config.google.clone() else { return fail(jar, "not_configured") };
+    let Some(google) = state.google() else { return fail(jar, "not_configured") };
     if state.limiter.hit(&format!("google:callback:ip:{}", meta.ip_key()), 30, 5 * MINUTE).await.is_err() {
         return fail(jar, "rate_limited");
     }

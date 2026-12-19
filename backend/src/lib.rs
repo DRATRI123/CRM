@@ -34,6 +34,7 @@ pub mod notify;
 pub mod ops;
 pub mod rate_limit;
 pub mod sales;
+pub mod server_settings;
 pub mod storage;
 pub mod telemetry;
 pub mod work;

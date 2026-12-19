@@ -51,6 +51,18 @@ The first run takes the download plus a minute or two; later starts take seconds
 
 Everything it creates stays in the `.local` folder: tools, app, database, uploaded files, settings with generated secrets, and logs. It takes the same commands as `run-crm.bat` (`stop`, `status`, `logs`, `update`, `reset`, `email`). `update` gets the latest code and the smaller app-only package (about 30 MB); `reset` keeps the tools and app. Redis and S3 are not needed this way: rate limits are kept in memory and files on disk.
 
+### Set up email, Google sign-in and AI inside the app
+
+Open the app and go to **Server setup** (in the menu under *Account*, or the button on *Integrations → Setup*). It has a form for each service:
+
+- **Email**: choose Gmail, Outlook, Yahoo, Zoho or another server, enter the mailbox address, its password (a Gmail *App Password*) and a test address. **Save and send test** sends the test first and saves only if it went out, so a wrong password shows straight away.
+- **Sign in with Google**: the page shows the redirect URI to paste into Google Cloud and takes the Client ID and secret.
+- **AI assistant**: paste an Anthropic API key.
+
+The changes apply within a minute with no restart. Passwords and keys are stored encrypted with `DATA_ENCRYPTION_KEY` (and included in `rotate-keys`), are never shown again, and win over the same settings in the settings file; **Remove** goes back to the file. Only the server administrator sees the page: the first account created on the server becomes the administrator when it signs in. To make another account one, run `crm-api make-admin someone@example.com` where the API runs (with its settings loaded).
+
+The command-line ways below still work and are handy on a server.
+
 ### Sending email
 
 The CRM emails password resets, team invitations, reminders and approval requests through any email account (SMTP). Until you set one up, those emails only go to the API log.

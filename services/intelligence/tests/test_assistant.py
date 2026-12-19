@@ -268,7 +268,7 @@ def test_history_alternates_from_the_first_question():
     ]
 
 
-def _signed_post(client: TestClient, path: str, body: dict[str, Any]):
+def _signed_post(client: TestClient, path: str, body: dict[str, Any], extra: dict[str, str] | None = None):
     raw = json.dumps(body).encode()
     ts = int(time.time())
     return client.post(
@@ -278,6 +278,7 @@ def _signed_post(client: TestClient, path: str, body: dict[str, Any]):
             "content-type": "application/json",
             "x-internal-timestamp": str(ts),
             "x-internal-signature": sign(SECRET.encode(), ts, "POST", path, raw),
+            **(extra or {}),
         },
     )
 
@@ -295,6 +296,9 @@ def test_endpoint_needs_a_signature_and_a_model(monkeypatch: pytest.MonkeyPatch)
     plain = TestClient(create_app())
     assert plain.post("/internal/v1/assistant/chat", json=body).status_code == 401
     assert _signed_post(plain, "/internal/v1/assistant/status", {}).json() == {"available": False}
+    # A key saved in the app arrives with the signed call and switches it on.
+    keyed = {"x-anthropic-api-key": "sk-ant-test-key"}
+    assert _signed_post(plain, "/internal/v1/assistant/status", {}, keyed).json() == {"available": True}
     r = _signed_post(plain, "/internal/v1/assistant/chat", body)
     assert r.status_code == 503 and r.json()["error"]["code"] == "unavailable"
 

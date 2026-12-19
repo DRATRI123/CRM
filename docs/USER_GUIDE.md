@@ -52,7 +52,7 @@ Ask questions about your business in plain language and get answers from your ow
 - A sales head asks which deals are stuck in one stage for more than two weeks.
 - A trader asks for this quarter's top customers by order value.
 
-> It needs an AI key set by whoever runs the server (ANTHROPIC_API_KEY). Without it, everything else still works.
+> It needs an AI key, which the server administrator adds on the Server setup page. Without it, everything else still works.
 
 ### Dashboards (`/dashboards`)
 
@@ -562,7 +562,7 @@ Connect other systems: API keys for your own scripts, webhooks that tell other a
 - A webhook posts every new order to your accounting system.
 - Patients get a WhatsApp reminder the day before their appointment.
 
-> The "Server setup" card at the top shows which services (email, Google sign-in, AI, storage) the server has, and how to set up the missing ones.
+> The "Setup" tab shows which services (email, Google sign-in, AI, storage) the server has, and how to set up the missing ones.
 
 ### Company settings (`/organisation/settings`)
 
@@ -580,6 +580,27 @@ The company's identity and defaults: name, logo, brand colour, tax numbers, curr
 - Set the brand colour so staff with several companies always know which one they are in.
 
 ## Account & system
+
+### Server setup (`/setup`)
+
+Connect the services every company on this server shares: email sending, Sign in with Google and the AI assistant. Only the server administrator (the first account created) sees this page.
+
+**How to use it**
+
+1. Email: pick your provider (Gmail, Outlook, Zoho...), enter the mailbox address and its password (an App Password for Gmail), and a test address. Saving sends the test first, so a wrong password is caught straight away.
+2. Google: create a Web OAuth client in Google Cloud, paste the redirect URI shown on the page, then paste the Client ID and secret here.
+3. AI assistant: paste an Anthropic API key (it starts with sk-ant-).
+
+**Examples**
+
+- A clinic sends appointment reminders and password resets from its own Gmail address.
+- Staff sign in with their Google Workspace account instead of a separate password.
+
+> Passwords and keys are stored encrypted and never shown again; leave a password blank to keep the saved one.
+
+> Values saved here win over the settings file; Remove goes back to the settings file.
+
+> Lost the administrator account? On the server run "crm-api make-admin you@example.com".
 
 ### System status (`/status`)
 

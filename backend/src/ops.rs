@@ -12,11 +12,12 @@ use uuid::Uuid;
 use crate::config::{AuthConfig, Config};
 
 /// Every encrypted column: (table, key column, ciphertext column).
-pub const ENCRYPTED: [(&str, &str, &str); 4] = [
+pub const ENCRYPTED: [(&str, &str, &str); 5] = [
     ("mfa_totp", "user_id", "secret_ciphertext"),
     ("employee_compensation", "id", "ciphertext"),
     ("webhooks", "id", "secret_enc"),
     ("messaging_providers", "id", "secret_enc"),
+    ("server_settings", "id", "value_enc"),
 ];
 
 pub async fn owner_pool(config: &Config) -> anyhow::Result<PgPool> {

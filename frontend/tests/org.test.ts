@@ -93,6 +93,12 @@ describe("navigation", () => {
     const org = some.find((s) => s.label === "nav.section.organisation");
     expect(org?.items.map((i) => i.href)).toEqual(["/organisation/branches"]);
   });
+
+  it("shows Server setup only to the server administrator, whatever company permissions say", () => {
+    const hrefs = (admin: boolean) => visibleNavigation(() => true, admin).flatMap((s) => s.items.map((i) => i.href));
+    expect(hrefs(false)).not.toContain("/setup");
+    expect(hrefs(true)).toContain("/setup");
+  });
 });
 
 describe("audit helpers", () => {

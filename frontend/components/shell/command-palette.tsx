@@ -8,6 +8,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/cn";
 import { filterCommands, type Command } from "@/lib/commands";
 import { LOCALES, useI18n } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
 import { useCompany } from "@/lib/company";
 import { visibleNavigation } from "@/lib/navigation";
 import { useTheme } from "@/lib/theme";
@@ -17,12 +18,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const { t, setLocale } = useI18n();
   const { toggle, resolved } = useTheme();
   const { can, companies, active: activeCompany, switchTo } = useCompany();
+  const { me } = useAuth();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const commands = useMemo<Command[]>(() => {
-    const nav: Command[] = visibleNavigation(can).flatMap((s) =>
+    const nav: Command[] = visibleNavigation(can, !!me?.user.is_platform_admin).flatMap((s) =>
       s.items.map((i) => ({
         id: `nav:${i.href}`,
         group: "navigate" as const,
@@ -57,7 +59,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         run: () => switchTo(c.company_id),
       }));
     return [...nav, ...switchers, ...prefs];
-  }, [t, router, toggle, resolved, setLocale, can, companies, activeCompany, switchTo]);
+  }, [t, router, toggle, resolved, setLocale, can, me, companies, activeCompany, switchTo]);
 
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
 

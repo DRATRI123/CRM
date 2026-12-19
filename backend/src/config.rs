@@ -81,6 +81,46 @@ pub struct Config {
     pub metrics_token: Option<String>,
     /// "Sign in with Google" (OpenID Connect). Off unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
     pub google: Option<GoogleConfig>,
+    /// Redirect and endpoint URLs for Google sign-in, also used when the
+    /// client ID and secret are saved in the app.
+    pub google_urls: GoogleUrls,
+}
+
+#[derive(Debug, Clone)]
+pub struct GoogleUrls {
+    pub redirect_url: String,
+    pub auth_url: String,
+    pub token_url: String,
+}
+
+impl GoogleUrls {
+    fn from_env(environment: Environment) -> anyhow::Result<Self> {
+        let urls = GoogleUrls {
+            redirect_url: var("GOOGLE_REDIRECT_URL")
+                .unwrap_or_else(|| "http://localhost:8080/api/v1/auth/google/callback".into()),
+            auth_url: var("GOOGLE_AUTH_URL").unwrap_or_else(|| "https://accounts.google.com/o/oauth2/v2/auth".into()),
+            token_url: var("GOOGLE_TOKEN_URL").unwrap_or_else(|| "https://oauth2.googleapis.com/token".into()),
+        };
+        // In production the redirect must be https only once Google sign-in is used;
+        // the endpoints always.
+        for (name, url) in [("GOOGLE_AUTH_URL", &urls.auth_url), ("GOOGLE_TOKEN_URL", &urls.token_url)] {
+            if environment == Environment::Production && !url.starts_with("https://") {
+                bail!("{name} must be an https URL");
+            }
+        }
+        Ok(urls)
+    }
+
+    /// Credentials plus these URLs.
+    pub fn with(&self, client_id: String, client_secret: String) -> GoogleConfig {
+        GoogleConfig {
+            client_id,
+            client_secret,
+            redirect_url: self.redirect_url.clone(),
+            auth_url: self.auth_url.clone(),
+            token_url: self.token_url.clone(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -314,6 +354,7 @@ impl Config {
                 t => t,
             },
             google: GoogleConfig::from_env(environment)?,
+            google_urls: GoogleUrls::from_env(environment)?,
         };
         cfg.validate()?;
         Ok(cfg)

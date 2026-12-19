@@ -20,6 +20,9 @@ from .forecast import ForecastRequest, ForecastResponse, forecast
 from .internal_auth import require_internal_signature
 
 VERSION = "0.1.0"
+# The Anthropic key an administrator saved in the app; sent by the core API on
+# signed internal calls only, never logged.
+ANTHROPIC_KEY_HEADER = "x-anthropic-api-key"
 log = logging.getLogger("intelligence")
 
 _CODES = {
@@ -90,27 +93,37 @@ def create_app(messages_api=None, core_transport=None) -> FastAPI:
         """Project a monthly series forward with prediction intervals."""
         return forecast(req.series, req.horizon)
 
-    def model_api():
+    def model_api(request: Request):
+        """The Messages API to use: the test double, a key the core API sends
+        (set by an administrator in the app), or the ANTHROPIC_API_KEY env."""
         if messages_api is not None:
             return messages_api
-        if not assistant_credentials_present():
+        key = request.headers.get(ANTHROPIC_KEY_HEADER, "").strip()
+        if not key and not assistant_credentials_present():
             return None
         # Imported lazily: the forecast endpoints do not need the SDK.
         from anthropic import AsyncAnthropic
 
+        if key:
+            clients: dict[str, AsyncAnthropic] = app.state.__dict__.setdefault("keyed_anthropic", {})
+            if key not in clients:
+                if len(clients) >= 4:
+                    clients.clear()
+                clients[key] = AsyncAnthropic(api_key=key, timeout=120.0)
+            return clients[key].beta.messages
         if not hasattr(app.state, "anthropic"):
             app.state.anthropic = AsyncAnthropic(timeout=120.0)
         return app.state.anthropic.beta.messages
 
     @internal.post("/assistant/status", tags=["internal"])
-    async def assistant_status() -> dict[str, bool]:
+    async def assistant_status(request: Request) -> dict[str, bool]:
         """Whether the assistant can answer (a model credential is configured)."""
-        return {"available": model_api() is not None}
+        return {"available": model_api(request) is not None}
 
     @internal.post("/assistant/chat", tags=["internal"], response_model=ChatResponse)
-    async def assistant_chat(req: ChatRequest) -> ChatResponse:
+    async def assistant_chat(req: ChatRequest, request: Request) -> ChatResponse:
         """Answer one question, reading data only as the asking user."""
-        api = model_api()
+        api = model_api(request)
         if api is None:
             raise StarletteHTTPException(503, "the assistant has no model credential configured")
         core = CoreClient(

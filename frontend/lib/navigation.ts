@@ -34,6 +34,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LifeBuoy,
+  ServerCog,
   MailPlus,
   Network,
   Palette,
@@ -60,6 +61,9 @@ export type NavSection = { label: MessageKey; items: NavItem[] };
  * Single source of truth for navigation (sidebar + command palette).
  * Only routes that actually exist are listed; each phase adds its modules here.
  */
+/** Pseudo-permission: only the server administrator sees the item. */
+export const PLATFORM_ADMIN = "platform.admin";
+
 export const navigation: NavSection[] = [
   {
     label: "nav.section.workspace",
@@ -136,6 +140,7 @@ export const navigation: NavSection[] = [
   {
     label: "nav.section.platform",
     items: [
+      { href: "/setup", label: "nav.serverSetup", icon: ServerCog, keywords: ["setup", "email", "smtp", "gmail", "google", "sign in", "ai", "api key", "anthropic", "settings", "server"], permission: PLATFORM_ADMIN },
       { href: "/help", label: "nav.help", icon: LifeBuoy, keywords: ["help", "guide", "how to", "manual", "tutorial", "use case", "info"] },
       { href: "/status", label: "nav.status", icon: Activity, keywords: ["health", "status", "permissions", "api"] },
       { href: "/design", label: "nav.design", icon: Palette, keywords: ["tokens", "colors", "components", "ui"] },
@@ -156,9 +161,10 @@ export const navigation: NavSection[] = [
 ];
 
 /** Navigation filtered to what the caller may open; empty sections are dropped. */
-export function visibleNavigation(can: (permission: string) => boolean): NavSection[] {
+export function visibleNavigation(can: (permission: string) => boolean, platformAdmin = false): NavSection[] {
+  const allowed = (p: string) => (p === PLATFORM_ADMIN ? platformAdmin : can(p));
   return navigation
-    .map((s) => ({ ...s, items: s.items.filter((i) => !i.permission || can(i.permission)) }))
+    .map((s) => ({ ...s, items: s.items.filter((i) => !i.permission || allowed(i.permission)) }))
     .filter((s) => s.items.length > 0);
 }
 

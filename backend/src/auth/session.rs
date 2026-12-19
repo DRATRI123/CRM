@@ -65,6 +65,12 @@ pub async fn create(
         .execute(&mut *conn)
         .await?;
     record_login(conn, Some(user_id), "", true, None, meta).await?;
+    // While the server has no administrator, its oldest account becomes one.
+    let claimed: bool =
+        sqlx::query_scalar("SELECT auth_claim_first_admin($1)").bind(user_id).fetch_one(&mut *conn).await?;
+    if claimed {
+        tracing::info!(%user_id, "first platform administrator");
+    }
     audit::record(
         conn,
         &AuditEvent::new("auth.session.created", "session").by_user(user_id).resource(session_id).request(

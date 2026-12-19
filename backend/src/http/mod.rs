@@ -37,13 +37,15 @@ pub struct AppState {
     pub limiter: Arc<RateLimiter>,
     pub mailer: Arc<Mailer>,
     pub storage: Arc<Storage>,
+    /// Email, Google and AI settings saved in the app (see `server_settings`).
+    pub server: Arc<crate::server_settings::ServerSettings>,
 }
 
 impl AppState {
     /// Build state from configuration (connects to Redis / SMTP when configured).
     pub async fn from_config(pool: PgPool, config: Config) -> anyhow::Result<Self> {
         let limiter = RateLimiter::connect(config.redis_url.as_deref()).await?;
-        let mailer = Mailer::from_config(config.smtp_url.as_deref(), &config.mail_from)?;
+        let mailer = Mailer::switchable(Mailer::from_config(config.smtp_url.as_deref(), &config.mail_from)?);
         let storage = Storage::from_config(&config.storage)?;
         Ok(Self {
             pool,
@@ -51,6 +53,7 @@ impl AppState {
             limiter: Arc::new(limiter),
             mailer: Arc::new(mailer),
             storage: Arc::new(storage),
+            server: Arc::default(),
         })
     }
 }
@@ -68,6 +71,12 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/password/forgot", post(auth::routes::forgot_password))
         .route("/auth/password/reset", post(auth::routes::reset_password))
         .route("/auth/providers", get(auth::google::providers))
+        .route("/server/settings", get(crate::server_settings::get_settings))
+        .route("/server/settings/email/test", post(crate::server_settings::test_email))
+        .route(
+            "/server/settings/{section}",
+            axum::routing::put(crate::server_settings::put_section).delete(crate::server_settings::delete_section),
+        )
         .route("/auth/google/start", get(auth::google::start))
         .route("/auth/google/callback", get(auth::google::callback))
         .route("/auth/mfa/totp/setup", post(auth::mfa::setup))

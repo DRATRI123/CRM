@@ -107,6 +107,8 @@ impl Modify for BearerAuth {
         dash::list, dash::get, dash::create, dash::update, dash::delete, dash::set_home, dash::home,
         dash::add_widget, dash::update_widget, dash::delete_widget, dash::layout,
         ai::status, ai::list, ai::get, ai::rename, ai::delete, ai::ask,
+        crate::server_settings::get_settings, crate::server_settings::put_section,
+        crate::server_settings::delete_section, crate::server_settings::test_email,
     ),
     components(schemas(
         ErrorEnvelope, ErrorBody, health::HealthStatus, meta::Meta, meta::PermissionList,
@@ -182,6 +184,10 @@ impl Modify for BearerAuth {
         dash::Layout,
         ai::Conversation, ai::Message, ai::ConversationDetail, ai::Status, ai::AskRequest, ai::AskResponse,
         ai::RenameRequest,
+        crate::server_settings::ServerSettingsView, crate::server_settings::EmailSettings,
+        crate::server_settings::GoogleSettings, crate::server_settings::AiSettings,
+        crate::server_settings::EmailInput, crate::server_settings::GoogleInput, crate::server_settings::AiInput,
+        crate::server_settings::TestEmail,
     )),
     tags(
         (name = "health", description = "Probes for orchestrators"),
@@ -198,6 +204,7 @@ impl Modify for BearerAuth {
         (name = "automation", description = "Workflows: triggers, conditions, steps, versions and run logs"),
         (name = "analytics", description = "Widget queries, drill-down, exports, forecasts and dashboards"),
         (name = "assistant", description = "Private AI conversations; answers use only data the asker can already see"),
+        (name = "server", description = "Server-wide settings the platform administrator changes in the app: email, Google sign-in, AI key"),
     )
 )]
 pub struct ApiDoc;

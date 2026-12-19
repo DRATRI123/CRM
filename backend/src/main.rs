@@ -71,9 +71,23 @@ async fn main() -> anyhow::Result<()> {
             println!("Test email sent to {to}.");
             return Ok(());
         }
+        Some("make-admin") => {
+            // `make-admin <email>`: let this account change the server settings in the app.
+            let email = std::env::args().nth(2).context("usage: crm-api make-admin <email address>")?;
+            let pool = ops::owner_pool(&config).await?;
+            let n =
+                sqlx::query("UPDATE users SET is_platform_admin = true WHERE email = lower($1) AND deleted_at IS NULL")
+                    .bind(email.trim())
+                    .execute(&pool)
+                    .await?
+                    .rows_affected();
+            anyhow::ensure!(n == 1, "no account with the email {email}");
+            println!("{email} is now an administrator of this server.");
+            return Ok(());
+        }
         Some("serve") | Some("worker") | None => {}
         Some(other) => anyhow::bail!(
-            "unknown command `{other}` (expected `serve`, `worker`, `migrate`, `rotate-keys [--check]`, `verify`, `mail-test <address>` or `health`)"
+            "unknown command `{other}` (expected `serve`, `worker`, `migrate`, `rotate-keys [--check]`, `verify`, `mail-test <address>`, `make-admin <email>` or `health`)"
         ),
     }
     let worker_only = std::env::args().nth(1).as_deref() == Some("worker");
@@ -84,6 +98,10 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(?config, "starting crm-api");
 
     let state = AppState::from_config(pool.clone(), config).await?;
+    if let Err(e) = state.reload_server_settings().await {
+        tracing::warn!(error = %e, "server settings saved in the app could not be loaded; using the environment");
+    }
+    let refresher = state.spawn_settings_refresh();
     // The workflow worker runs inside `serve` unless WORKFLOW_WORKER=off
     // (then run `crm-api worker` separately, as many as needed).
     let embedded = !matches!(std::env::var("WORKFLOW_WORKER").as_deref(), Ok("off" | "false" | "0"));
@@ -108,6 +126,7 @@ async fn main() -> anyhow::Result<()> {
         w.abort();
         n.abort();
     }
+    refresher.abort();
     pool.close().await;
     tracing::info!("shut down cleanly");
     Ok(())
