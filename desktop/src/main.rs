@@ -155,7 +155,7 @@ impl Paths {
             Ok(())
         } else {
             Err(format!(
-                "Some parts of Ledger CRM are missing:\n{}\n  Reinstall it, or run run-crm-local.bat again.",
+                "Some parts of Ledger CRM are missing:\n{}\n  Close Ledger CRM and run LedgerCRM-Setup.exe again (your data is kept),\n  or run run-crm-local.bat again.",
                 missing.join("\n")
             ))
         }

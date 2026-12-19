@@ -64,18 +64,36 @@ Name: "{autodesktop}\Ledger CRM"; Filename: "{app}\LedgerCRM.exe"; WorkingDir: "
 [Run]
 Filename: "{app}\LedgerCRM.exe"; WorkingDir: "{app}"; Description: "Start Ledger CRM now"; Flags: nowait postinstall skipifsilent
 
-[UninstallRun]
-Filename: "{app}\ledger-crm.exe"; Parameters: "--stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopLedgerCRM"
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM LedgerCRM.exe /F"; Flags: runhidden waituntilterminated; RunOnceId: "CloseLedgerCRMWindow"
-
 [Code]
-// A running copy keeps its files open: stop it (and close its window) before installing over it.
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+// Ends every program still running from the install folder (the app window,
+// the launcher, PostgreSQL, Node.js, Python, the API), after asking the
+// launcher to stop them cleanly. Files in use could otherwise not be replaced,
+// leaving app\ and tools\ half-installed.
+procedure StopEverything(const Dir: String);
 var
   Code: Integer;
+  Ps: String;
 begin
-  if FileExists(ExpandConstant('{app}\ledger-crm.exe')) then
-    Exec(ExpandConstant('{app}\ledger-crm.exe'), '--stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if FileExists(Dir + '\ledger-crm.exe') then
+    Exec(Dir + '\ledger-crm.exe', '--stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM LedgerCRM.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Ps := '-NoProfile -ExecutionPolicy Bypass -Command "$d=''' + Dir + '\''; ' +
+    'Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and ' +
+    '$_.ExecutablePath.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) } | ' +
+    'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Ps, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(1500);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  if DirExists(ExpandConstant('{app}')) then
+    StopEverything(ExpandConstant('{app}'));
   Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    StopEverything(ExpandConstant('{app}'));
 end;
