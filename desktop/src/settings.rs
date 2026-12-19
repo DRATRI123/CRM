@@ -38,6 +38,22 @@ pub fn generate(ai_key: &str) -> io::Result<String> {
     Ok(lines.join("\n") + "\n")
 }
 
+/// `text` with `key` set to `value` (every earlier line for `key` removed);
+/// an empty `value` removes the key.
+pub fn set(text: &str, key: &str, value: &str) -> String {
+    let prefix = format!("{key}=");
+    let mut out: Vec<&str> =
+        text.lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.trim_start().starts_with(&prefix)).collect();
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    let line = format!("{key}={value}");
+    if !value.is_empty() {
+        out.push(&line);
+    }
+    out.join("\n") + "\n"
+}
+
 pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -81,6 +97,16 @@ fn base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn set_replaces_adds_and_removes() {
+        let t = "# head\r\nA=1\nGOOGLE_CLIENT_ID=old\nB=2\nGOOGLE_CLIENT_ID=older\n\n";
+        let t = set(t, "GOOGLE_CLIENT_ID", "new");
+        assert_eq!(t, "# head\nA=1\nB=2\nGOOGLE_CLIENT_ID=new\n");
+        assert_eq!(get(&parse(&t), "GOOGLE_CLIENT_ID"), Some("new"));
+        let t = set(&t, "GOOGLE_CLIENT_ID", "");
+        assert_eq!(t, "# head\nA=1\nB=2\n");
+    }
 
     #[test]
     fn parses_like_the_batch_file() {

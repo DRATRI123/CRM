@@ -5,6 +5,7 @@
 //!   ledger-crm              start (or, if it is already running, just open it)
 //!   ledger-crm --stop       stop a running copy
 //!   ledger-crm --email      set up sending email, send a test, then start
+//!   ledger-crm --google     set up "Sign in with Google", then start
 //!   ledger-crm --no-open    start without opening the app window
 //!   ledger-crm --home DIR   where data, settings and logs live
 //!   ledger-crm --runtime DIR  where tools\ and app\ are (default: next to this program)
@@ -47,7 +48,7 @@ fn main() -> ExitCode {
             "{}",
             include_str!("main.rs")
                 .lines()
-                .take(12)
+                .take(13)
                 .map(|l| l.trim_start_matches("//!"))
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -59,6 +60,8 @@ fn main() -> ExitCode {
                 stop(&p)
             } else if args.iter().any(|a| a == "--email") {
                 email(&p, &args)
+            } else if args.iter().any(|a| a == "--google") {
+                google(&p, &args)
             } else {
                 run(&p, &args)
             }
@@ -440,6 +443,68 @@ fn email(p: &Paths, args: &[String]) -> Res<()> {
     println!("  Starting Ledger CRM with the new email settings...");
     stop(p)?;
     run(p, args)
+}
+
+/// `--google`: asks for the OAuth client from Google Cloud, saves it in the
+/// settings, then (re)starts Ledger CRM in this window to use it.
+fn google(p: &Paths, args: &[String]) -> Res<()> {
+    if !p.settings.is_file() {
+        return Err("Start Ledger CRM once first, then set up Google sign-in.".into());
+    }
+    let redirect = format!("http://localhost:{API_PORT}/api/v1/auth/google/callback");
+    println!();
+    println!("  \"Sign in with Google\" setup. You do this once.");
+    println!();
+    println!("  1. Open https://console.cloud.google.com/apis/credentials and sign in.");
+    println!("     Pick a project, or make one (any name, for example \"Ledger CRM\").");
+    println!("  2. \"OAuth consent screen\": choose External, fill in the app name and your");
+    println!("     email, and add yourself (and your team) as test users.");
+    println!("  3. \"Create credentials\" > \"OAuth client ID\" > Application type \"Web application\".");
+    println!("     Under \"Authorized redirect URIs\" add exactly:");
+    println!();
+    println!("        {redirect}");
+    println!();
+    println!("  4. Copy the Client ID and Client secret it shows, and paste them here.");
+    println!("     Leave the Client ID empty and press Enter to turn Google sign-in off.");
+    println!();
+    let id = ask("  Client ID: ")?;
+    let mut text = fs::read_to_string(&p.settings).map_err(|e| e.to_string())?;
+    if id.is_empty() {
+        for key in ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URL"] {
+            text = settings::set(&text, key, "");
+        }
+        settings::write_private(&p.settings, &text).map_err(|e| e.to_string())?;
+        println!("  Google sign-in is off.");
+    } else {
+        if !id.ends_with(".apps.googleusercontent.com") || id.contains(char::is_whitespace) {
+            return Err(
+                "That is not a Google Client ID (it ends in .apps.googleusercontent.com). Nothing was changed.".into(),
+            );
+        }
+        let secret = ask("  Client secret: ")?;
+        if secret.is_empty() || secret.contains(char::is_whitespace) {
+            return Err("The Client secret is empty or has spaces in it. Nothing was changed.".into());
+        }
+        text = settings::set(&text, "GOOGLE_CLIENT_ID", &id);
+        text = settings::set(&text, "GOOGLE_CLIENT_SECRET", &secret);
+        text = settings::set(&text, "GOOGLE_REDIRECT_URL", &redirect);
+        settings::write_private(&p.settings, &text).map_err(|e| e.to_string())?;
+        println!();
+        println!("  Saved. The sign-in page now shows \"Continue with Google\".");
+        println!("  Someone whose Google email has no account gets one, unless sign-up is off.");
+    }
+    println!();
+    println!("  Starting Ledger CRM with the new settings...");
+    stop(p)?;
+    run(p, args)
+}
+
+fn ask(prompt: &str) -> Res<String> {
+    print!("{prompt}");
+    let _ = io::stdout().flush();
+    let mut line = String::new();
+    io::stdin().read_line(&mut line).map_err(|e| e.to_string())?;
+    Ok(line.trim().to_owned())
 }
 
 // ---------------------------------------------------------------------------

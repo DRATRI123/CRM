@@ -79,6 +79,65 @@ pub struct Config {
     /// Bearer token for `/metrics` (`METRICS_TOKEN`, >= 24 chars). Unset:
     /// open in development, not served in production.
     pub metrics_token: Option<String>,
+    /// "Sign in with Google" (OpenID Connect). Off unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
+    pub google: Option<GoogleConfig>,
+}
+
+#[derive(Clone)]
+pub struct GoogleConfig {
+    pub client_id: String,
+    pub client_secret: String,
+    /// Where Google sends the browser back; must match the OAuth client's "Authorized redirect URI".
+    pub redirect_url: String,
+    /// Endpoints (overridable for testing against a local double).
+    pub auth_url: String,
+    pub token_url: String,
+}
+
+impl std::fmt::Debug for GoogleConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoogleConfig")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"<redacted>")
+            .field("redirect_url", &self.redirect_url)
+            .finish()
+    }
+}
+
+impl GoogleConfig {
+    fn from_env(environment: Environment) -> anyhow::Result<Option<Self>> {
+        let (client_id, client_secret) = match (var("GOOGLE_CLIENT_ID"), var("GOOGLE_CLIENT_SECRET")) {
+            (None, None) => return Ok(None),
+            (Some(id), Some(secret)) => (id.trim().to_owned(), secret.trim().to_owned()),
+            _ => bail!("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither"),
+        };
+        let cfg = GoogleConfig {
+            client_id,
+            client_secret,
+            redirect_url: var("GOOGLE_REDIRECT_URL")
+                .unwrap_or_else(|| "http://localhost:8080/api/v1/auth/google/callback".into()),
+            auth_url: var("GOOGLE_AUTH_URL").unwrap_or_else(|| "https://accounts.google.com/o/oauth2/v2/auth".into()),
+            token_url: var("GOOGLE_TOKEN_URL").unwrap_or_else(|| "https://oauth2.googleapis.com/token".into()),
+        };
+        for (name, url) in [
+            ("GOOGLE_REDIRECT_URL", &cfg.redirect_url),
+            ("GOOGLE_AUTH_URL", &cfg.auth_url),
+            ("GOOGLE_TOKEN_URL", &cfg.token_url),
+        ] {
+            let ok = if environment == Environment::Production {
+                url.starts_with("https://")
+            } else {
+                url.starts_with("https://") || url.starts_with("http://")
+            };
+            if !ok {
+                bail!(
+                    "{name} must be an {} URL",
+                    if environment == Environment::Production { "https" } else { "http(s)" }
+                );
+            }
+        }
+        Ok(Some(cfg))
+    }
 }
 
 #[derive(Clone)]
@@ -178,6 +237,7 @@ impl std::fmt::Debug for Config {
             .field("intelligence_url", &self.intelligence.as_ref().map(|i| i.url.as_str()))
             .field("storage", &self.storage)
             .field("metrics_token", &self.metrics_token.as_ref().map(|_| "<redacted>"))
+            .field("google", &self.google)
             .finish()
     }
 }
@@ -253,6 +313,7 @@ impl Config {
                 Some(t) if t.len() < 24 => bail!("METRICS_TOKEN must be at least 24 characters"),
                 t => t,
             },
+            google: GoogleConfig::from_env(environment)?,
         };
         cfg.validate()?;
         Ok(cfg)

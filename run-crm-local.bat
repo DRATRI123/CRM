@@ -9,6 +9,7 @@ rem    run-crm-local.bat logs     open the folder with the log files
 rem    run-crm-local.bat update   get the latest code (git pull) and app, restart
 rem    run-crm-local.bat reset    DELETE all data and secrets, start from nothing
 rem    run-crm-local.bat email    set up sending email (Gmail or any provider)
+rem    run-crm-local.bat google   set up "Sign in with Google"
 rem
 rem  The first run downloads ONE ready-made package (about 150 MB) that GitHub
 rem  builds from this project: the API and web app plus Node.js, Python with
@@ -76,8 +77,9 @@ if /i "%ACTION%"=="logs"   goto :logs
 if /i "%ACTION%"=="update" goto :update
 if /i "%ACTION%"=="reset"  goto :reset
 if /i "%ACTION%"=="email"  goto :email
+if /i "%ACTION%"=="google" goto :google
 echo Unknown command "%ACTION%".
-echo Use: run-crm-local.bat [start ^| stop ^| status ^| logs ^| update ^| reset ^| email]
+echo Use: run-crm-local.bat [start ^| stop ^| status ^| logs ^| update ^| reset ^| email ^| google]
 exit /b 1
 
 rem ===========================================================================
@@ -169,6 +171,20 @@ set "CRM_PGBIN=%PGBIN%"
 set "CRM_PYTHON=%AI_PY%"
 rem Asks for the account, sends a test email, then restarts Ledger CRM in this window.
 "%LAUNCHER%" --runtime "%LOCAL%" --home "%LOCAL%" --email
+exit /b %errorlevel%
+
+:google
+if not exist "%LAUNCHER%" (
+  echo Run run-crm-local.bat once first, then set up Google sign-in.
+  goto :fail
+)
+call :find_pg
+set "CRM_API_EXE=%API_EXE%"
+set "CRM_WEB_DIR=%WEB_DIR%"
+set "CRM_PGBIN=%PGBIN%"
+set "CRM_PYTHON=%AI_PY%"
+rem Asks for the Google OAuth client, saves it, then restarts Ledger CRM in this window.
+"%LAUNCHER%" --runtime "%LOCAL%" --home "%LOCAL%" --google
 exit /b %errorlevel%
 
 :reset

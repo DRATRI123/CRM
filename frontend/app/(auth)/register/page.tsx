@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
+import { GoogleSignIn } from "@/components/auth/google-button";
 import { Button } from "@/components/ui/button";
 import { Alert, Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,7 @@ function RegisterForm() {
         <p className="mt-1.5 text-[13.5px] text-ink-muted">{t("auth.register.subtitle")}</p>
       </div>
       {errors.form && <Alert tone="danger">{errors.form}</Alert>}
+      <GoogleSignIn next={next} />
       <Field label={t("field.fullName")} htmlFor="full_name" error={fieldMessage(t("field.fullName"), errors.fields.full_name)}>
         <Input id="full_name" autoComplete="name" value={form.full_name} onChange={set("full_name")} invalid={!!errors.fields.full_name} required autoFocus />
       </Field>

@@ -61,6 +61,17 @@ Run **`run-crm-local.bat email`** (or `run-crm.bat email` with Docker; with the 
 
 The settings are `SMTP_URL` and `MAIL_FROM` (in `.local\settings.env`, or `.env` with Docker), for example `SMTP_URL=smtps://you%40gmail.com:apppassword@smtp.gmail.com:465` and `MAIL_FROM=My Clinic <you@gmail.com>`. `crm-api mail-test you@example.com` sends a test with them.
 
+### Sign in with Google
+
+People can sign in with their Google account instead of a password (the sign-in page shows **Continue with Google** once this is set up). It is free; you create the "OAuth client" once in Google Cloud:
+
+1. Open https://console.cloud.google.com/apis/credentials and pick or create a project.
+2. **OAuth consent screen**: choose *External*, enter the app name and your email. While the app is in *Testing*, add the Google accounts that may sign in as test users (or publish the app).
+3. **Create credentials → OAuth client ID → Web application.** Under *Authorized redirect URIs* add exactly `http://localhost:8080/api/v1/auth/google/callback` (on a server: `https://your-domain/api/v1/auth/google/callback`).
+4. Run **`run-crm-local.bat google`** (with the installer: **Set up Google sign-in for Ledger CRM** in the Start menu) and paste the Client ID and Client secret. It saves them and restarts the CRM. With Docker, put `GOOGLE_CLIENT_ID=` and `GOOGLE_CLIENT_SECRET=` in `.env` and restart.
+
+How it behaves: the email Google has verified decides the account. An existing account with that email signs straight in (two-step verification is still asked for when it is on). A new email gets a new account, unless sign-up is switched off (`ALLOW_SIGNUP=false`), in which case only invited people get in. An account made through Google has no password; "Forgot password?" sets one if wanted. Under the hood this is the OpenID Connect code flow with PKCE, a one-time state and nonce in an encrypted cookie, and the ID token checked for issuer, audience, expiry, nonce and a verified email.
+
 ## Run everything with Docker
 
 ```bash

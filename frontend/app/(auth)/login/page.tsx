@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 
+import { GoogleSignIn } from "@/components/auth/google-button";
 import { Button } from "@/components/ui/button";
 import { Alert, Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,9 @@ function LoginForm() {
   const { t, setLocale } = useI18n();
   const { login, completeMfa, status, me } = useAuth();
   const router = useRouter();
-  const next = safeNext(useSearchParams().get("next"));
+  const params = useSearchParams();
+  const next = safeNext(params.get("next"));
+  const googleError = params.get("google_error");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,6 +28,21 @@ function LoginForm() {
   const [useRecovery, setUseRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({ fields: {} });
+
+  // Back from Google: an error code in the query, or an MFA challenge in the fragment.
+  useEffect(() => {
+    if (googleError) {
+      const key = `auth.google.error.${googleError}`;
+      const known = ["cancelled", "expired", "no_account", "disabled", "locked", "rate_limited", "failed"].includes(googleError);
+      setErrors({ fields: {}, form: t((known ? key : "auth.google.error.failed") as Parameters<typeof t>[0]) });
+    }
+    const hash = typeof window === "undefined" ? "" : window.location.hash;
+    const match = /^#mfa_token=([\w.-]+)$/.exec(hash);
+    if (match) {
+      setMfaToken(match[1] ?? null);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, [googleError, t]);
 
   useEffect(() => {
     if (status === "authenticated") {
@@ -109,6 +127,7 @@ function LoginForm() {
         <p className="mt-1.5 text-[13.5px] text-ink-muted">{t("auth.login.subtitle")}</p>
       </div>
       {errors.form && <Alert tone="danger">{errors.form}</Alert>}
+      <GoogleSignIn next={next} />
       <Field label={t("field.email")} htmlFor="email" error={fieldMessage(t("field.email"), errors.fields.email)}>
         <Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
       </Field>

@@ -3,6 +3,7 @@
 //! protected endpoint uses.
 
 pub mod account;
+pub mod google;
 pub mod jwt;
 pub mod mfa;
 pub mod password;

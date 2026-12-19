@@ -16,6 +16,9 @@ x-api-env: &api-env
   REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
   SMTP_URL: ${SMTP_URL:?}
   MAIL_FROM: ${MAIL_FROM:?}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  GOOGLE_REDIRECT_URL: https://${CRM_DOMAIN:?}/api/v1/auth/google/callback
   PUBLIC_WEB_URL: https://${CRM_DOMAIN:?}
   CORS_ALLOWED_ORIGINS: https://${CRM_DOMAIN:?}
   # Caddy is the one proxy in front of the API; it sets X-Forwarded-For to the peer address.
