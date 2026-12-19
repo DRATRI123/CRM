@@ -164,7 +164,9 @@ pub async fn callback(
         Ok(id) => id,
         Err(e) => {
             tracing::warn!(error = %e, "Google sign-in: code exchange or ID token check failed");
-            return fail(jar, "failed");
+            // Google turned the saved client ID and secret down: say so, as it is fixed in Server setup.
+            let rejected = format!("{e:#}").contains("invalid_client");
+            return fail(jar, if rejected { "client_rejected" } else { "failed" });
         }
     };
 
@@ -422,7 +424,7 @@ fn constant_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// `application/x-www-form-urlencoded`.
-fn form_encode(pairs: &[(&str, &str)]) -> String {
+pub(crate) fn form_encode(pairs: &[(&str, &str)]) -> String {
     fn enc(s: &str, out: &mut String) {
         for b in s.bytes() {
             match b {

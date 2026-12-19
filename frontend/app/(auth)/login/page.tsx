@@ -33,7 +33,7 @@ function LoginForm() {
   useEffect(() => {
     if (googleError) {
       const key = `auth.google.error.${googleError}`;
-      const known = ["cancelled", "expired", "no_account", "disabled", "locked", "rate_limited", "failed"].includes(googleError);
+      const known = ["cancelled", "expired", "no_account", "disabled", "locked", "rate_limited", "failed", "client_rejected"].includes(googleError);
       setErrors({ fields: {}, form: t((known ? key : "auth.google.error.failed") as Parameters<typeof t>[0]) });
     }
     const hash = typeof window === "undefined" ? "" : window.location.hash;

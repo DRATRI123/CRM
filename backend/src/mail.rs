@@ -52,6 +52,19 @@ impl Mailer {
         }
     }
 
+    /// Connect and sign in to the mail server without sending anything.
+    pub async fn check_login(&self) -> anyhow::Result<()> {
+        match self {
+            Mailer::Smtp { transport, .. } => {
+                if !transport.test_connection().await? {
+                    anyhow::bail!("the mail server closed the connection");
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub async fn send(&self, mail: OutgoingMail) -> anyhow::Result<()> {
         match self {
             Mailer::Switchable(slot) => {

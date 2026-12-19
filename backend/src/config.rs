@@ -76,6 +76,8 @@ pub struct Config {
     /// Provider API bases (overridable for testing against a local double).
     pub twilio_api_base: String,
     pub whatsapp_api_base: String,
+    /// Anthropic API base, used to check an AI key before it is saved.
+    pub anthropic_api_base: String,
     /// Bearer token for `/metrics` (`METRICS_TOKEN`, >= 24 chars). Unset:
     /// open in development, not served in production.
     pub metrics_token: Option<String>,
@@ -347,6 +349,10 @@ impl Config {
                 .to_owned(),
             whatsapp_api_base: var("WHATSAPP_API_BASE")
                 .unwrap_or_else(|| "https://graph.facebook.com/v21.0".into())
+                .trim_end_matches('/')
+                .to_owned(),
+            anthropic_api_base: var("ANTHROPIC_API_BASE")
+                .unwrap_or_else(|| "https://api.anthropic.com".into())
                 .trim_end_matches('/')
                 .to_owned(),
             metrics_token: match var("METRICS_TOKEN") {

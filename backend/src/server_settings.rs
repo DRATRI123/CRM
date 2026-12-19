@@ -236,7 +236,11 @@ pub struct EmailInput {
     pub from_name: Option<String>,
     pub from_address: String,
     /// Send a test message here before saving; nothing is saved if it fails.
+    /// Without it the server is still asked to accept the login.
     pub test_to: Option<String>,
+    /// Save without checking with the mail server (for a computer that is offline now).
+    #[serde(default)]
+    pub skip_check: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -244,11 +248,17 @@ pub struct GoogleInput {
     pub client_id: String,
     /// Omit to keep the saved secret.
     pub client_secret: Option<String>,
+    /// Save without asking Google to confirm the ID and secret.
+    #[serde(default)]
+    pub skip_check: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct AiInput {
     pub api_key: String,
+    /// Save without asking Anthropic to confirm the key.
+    #[serde(default)]
+    pub skip_check: bool,
 }
 
 /// Save one section: `email`, `google` or `ai`.
@@ -270,6 +280,8 @@ pub async fn put_section(
             let (url, from) = email_values(&state, &input)?;
             if let Some(to) = input.test_to.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
                 send_test(&url, &from, to).await?;
+            } else if !input.skip_check {
+                check_email_login(&url, &from).await?;
             }
             vec![("smtp_url", url), ("mail_from", from)]
         }
@@ -289,6 +301,9 @@ pub async fn put_section(
             if secret.contains(char::is_whitespace) || secret.len() > 200 {
                 return Err(invalid("client_secret", "this does not look like a client secret"));
             }
+            if !input.skip_check {
+                check_google(&state.config.google_urls.with(id.clone(), secret.clone())).await?;
+            }
             vec![("google_client_id", id), ("google_client_secret", secret)]
         }
         "ai" => {
@@ -296,6 +311,9 @@ pub async fn put_section(
             let key = input.api_key.trim().to_owned();
             if !key.starts_with("sk-ant-") || key.contains(char::is_whitespace) || key.len() > 300 {
                 return Err(invalid("api_key", "an Anthropic API key starts with sk-ant-"));
+            }
+            if !input.skip_check {
+                check_anthropic_key(&state.config.anthropic_api_base, &key).await?;
             }
             vec![("anthropic_api_key", key)]
         }
@@ -484,6 +502,122 @@ async fn send_test(url: &str, from: &str, to: &str) -> AppResult<()> {
     }
 }
 
+async fn check_email_login(url: &str, from: &str) -> AppResult<()> {
+    let mailer =
+        Mailer::from_config(Some(url), from).map_err(|_| invalid("host", "the mail server address is not valid"))?;
+    match tokio::time::timeout(Duration::from_secs(30), mailer.check_login()).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => {
+            let message = describe_failure(&format!("{e:#}"));
+            let field = if message.starts_with("could not connect") { "host" } else { "password" };
+            Err(AppError::Validation(json!({ field: message })))
+        }
+        Err(_) => Err(AppError::Validation(
+            json!({ "host": "the mail server did not answer within 30 seconds; check the server name and port" }),
+        )),
+    }
+}
+
+fn http_client() -> AppResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| AppError::Internal(e.into()))
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct OAuthError {
+    #[serde(default)]
+    error: String,
+    #[serde(default)]
+    error_description: String,
+}
+
+/// Ask Google whether it knows this client ID and secret: a made-up sign-in
+/// code is exchanged, which Google answers with `invalid_client` when the
+/// pair is wrong and `invalid_grant` (the code) when it is right.
+async fn check_google(google: &GoogleConfig) -> AppResult<()> {
+    let body = crate::auth::google::form_encode(&[
+        ("grant_type", "authorization_code"),
+        ("code", "ledger-crm-settings-check"),
+        ("redirect_uri", google.redirect_url.as_str()),
+        ("client_id", google.client_id.as_str()),
+        ("client_secret", google.client_secret.as_str()),
+    ]);
+    let res = http_client()?
+        .post(&google.token_url)
+        .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(reqwest::header::ACCEPT, "application/json")
+        .body(body)
+        .send()
+        .await
+        .map_err(|_| {
+            invalid("client_id", "could not reach Google to check these; check the internet connection and try again")
+        })?;
+    let status = res.status();
+    let answer: OAuthError = res.json().await.unwrap_or_default();
+    google_verdict(status.as_u16(), &answer.error, &answer.error_description, &google.redirect_url)
+}
+
+fn google_verdict(status: u16, error: &str, description: &str, redirect_url: &str) -> AppResult<()> {
+    match error {
+        // The pair is right; only the made-up code is not.
+        "invalid_grant" => Ok(()),
+        "redirect_uri_mismatch" => Err(invalid(
+            "client_id",
+            &format!(
+                "Google does not list {redirect_url} as an authorized redirect URI for this client; add it exactly"
+            ),
+        )),
+        "deleted_client" => {
+            Err(invalid("client_id", "this OAuth client was deleted in Google Cloud; create a new one"))
+        }
+        "invalid_client" | "unauthorized_client" => {
+            let field =
+                if description.to_ascii_lowercase().contains("not found") { "client_id" } else { "client_secret" };
+            Err(invalid(
+                field,
+                "Google did not accept this client ID and secret; copy both again from the same OAuth client \
+                 (Google Cloud, APIs & Services, Credentials, type Web application)",
+            ))
+        }
+        _ if status == 401 => Err(invalid("client_secret", "Google did not accept this client ID and secret")),
+        _ if (200..300).contains(&status) => Ok(()),
+        _ => Err(invalid(
+            "client_id",
+            format!("Google answered {status} {}: {}", short(error), short(description)).trim_end_matches(": "),
+        )),
+    }
+}
+
+/// Ask Anthropic whether it accepts this key (listing models costs nothing).
+async fn check_anthropic_key(base: &str, key: &str) -> AppResult<()> {
+    let res = http_client()?
+        .get(format!("{base}/v1/models?limit=1"))
+        .header("x-api-key", key)
+        .header("anthropic-version", "2023-06-01")
+        .send()
+        .await
+        .map_err(|_| {
+            invalid(
+                "api_key",
+                "could not reach Anthropic to check the key; check the internet connection and try again",
+            )
+        })?;
+    match res.status().as_u16() {
+        200..=299 => Ok(()),
+        401 => Err(invalid(
+            "api_key",
+            "Anthropic did not accept this key; copy it again from console.anthropic.com (API keys), or create a new one",
+        )),
+        403 => Err(invalid("api_key", "this key is not allowed to use the API; check its workspace and permissions")),
+        // Busy or rate-limited: the key was read, so it is accepted.
+        429 | 529 => Ok(()),
+        s => Err(invalid("api_key", &format!("Anthropic answered {s}; try again in a minute"))),
+    }
+}
+
 fn short(s: &str) -> String {
     s.chars().take(240).collect()
 }
@@ -578,6 +712,26 @@ mod tests {
             describe_failure("Connection error: failed to lookup address information").starts_with("could not connect")
         );
         assert!(describe_failure("permanent error (550): mailbox unavailable").starts_with("the mail server refused"));
+    }
+
+    #[test]
+    fn google_answers_become_advice() {
+        let r = "http://localhost:8080/api/v1/auth/google/callback";
+        assert!(google_verdict(400, "invalid_grant", "Bad Request", r).is_ok());
+        for (status, error, field) in [
+            (401, "invalid_client", "client_secret"),
+            (401, "invalid_client", "client_id"),
+            (400, "redirect_uri_mismatch", "client_id"),
+            (401, "deleted_client", "client_id"),
+            (401, "", "client_secret"),
+        ] {
+            let description =
+                if field == "client_id" && error == "invalid_client" { "The OAuth client was not found." } else { "" };
+            match google_verdict(status, error, description, r) {
+                Err(AppError::Validation(v)) => assert!(v.get(field).is_some(), "{error}: {v}"),
+                other => panic!("{error}: {other:?}"),
+            }
+        }
     }
 
     #[test]

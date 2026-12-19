@@ -58,8 +58,10 @@ Everything it creates stays in the `.local` folder: tools, app, database, upload
 Everything is set up inside the app; nothing needs a command window. After the first sign-in, the Home page shows **Connect your services** with Email, Google sign-in and AI assistant; each opens its own tab of **Server setup** (also in the menu under *Account*, in the desktop app's *Ledger CRM* menu, and on *Integrations → Setup*):
 
 - **Email**: choose Gmail, Outlook, Yahoo, Zoho or another server, enter the mailbox address, its password (a Gmail *App Password*) and a test address. **Save and send test** sends the test first and saves only if it went out, so a wrong password shows straight away.
-- **Sign in with Google**: the page shows the redirect URI to paste into Google Cloud and takes the Client ID and secret.
-- **AI assistant**: paste an Anthropic API key.
+- **Sign in with Google**: the page shows the redirect URI to paste into Google Cloud and takes the Client ID and secret. Saving asks Google to confirm the pair, so a wrong or mistyped secret is refused with a message saying so. Under *If Google sign-in still does not work* the page lists the usual causes: your Gmail not added as a test user on the OAuth consent screen ("Access blocked"), the "Google hasn't verified this app" warning (normal for your own app: *Advanced → Go to*), and a redirect URI that does not match exactly.
+- **AI assistant**: paste an Anthropic API key. Saving asks Anthropic to confirm it.
+
+Every save is checked with the service first (the email login with the mail server too, even without a test address) and nothing is saved if the check fails. If the computer is offline, **Save without checking** appears under the error.
 
 The changes apply within a minute with no restart. Passwords and keys are stored encrypted with `DATA_ENCRYPTION_KEY` (and included in `rotate-keys`), are never shown again, and win over the same settings in the settings file; **Remove** goes back to the file. Only the server administrator sees the page: the first account created on the server becomes the administrator when it signs in. To make another account one, run `crm-api make-admin someone@example.com` where the API runs (with its settings loaded).
 

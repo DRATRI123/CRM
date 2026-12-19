@@ -156,26 +156,49 @@ function Section({
 }
 
 function useSave(onSaved: (s: Settings) => void) {
+  const { t } = useI18n();
   const { request } = useAuth();
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({ fields: {} });
   const [done, setDone] = useState<string | null>(null);
-  const run = async (method: "PUT" | "DELETE", section: string, body?: unknown, message?: string) => {
+  // The last save that the check turned down, which can be sent again without the check.
+  const [unchecked, setUnchecked] = useState<{ section: string; body: Record<string, unknown> } | null>(null);
+  const run = async (method: "PUT" | "DELETE", section: string, body?: Record<string, unknown>, message?: string) => {
     setBusy(true);
     setErrors({ fields: {} });
     setDone(null);
+    setUnchecked(null);
     try {
       onSaved(await request<Settings>(`/api/v1/server/settings/${section}`, { method, body }));
       setDone(message ?? null);
       return true;
     } catch (e) {
-      setErrors(toFormErrors(e));
+      const f = toFormErrors(e);
+      setErrors(f);
+      if (method === "PUT" && body && !body.skip_check && Object.keys(f.fields).length > 0) setUnchecked({ section, body });
       return false;
     } finally {
       setBusy(false);
     }
   };
-  return { busy, errors, setErrors, done, setDone, run };
+  const skipCheck = () =>
+    unchecked ? run("PUT", unchecked.section, { ...unchecked.body, skip_check: true, test_to: undefined }, t("setup.savedUnchecked")) : Promise.resolve(false);
+  return { busy, errors, setErrors, done, setDone, run, unchecked: !!unchecked, skipCheck };
+}
+
+/** While a save is being checked, and after the check turned it down: a way to save anyway. */
+function CheckNote({ busy, unchecked, onSkip }: { busy: boolean; unchecked: boolean; onSkip: () => void }) {
+  const { t } = useI18n();
+  if (busy) return <p className="text-[12.5px] text-ink-muted" role="status">{t("setup.checking")}</p>;
+  if (!unchecked) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-muted">
+      <Button type="button" size="sm" variant="ghost" onClick={onSkip}>
+        {t("setup.skipCheck")}
+      </Button>
+      <span>{t("setup.skipCheckHint")}</span>
+    </div>
+  );
 }
 
 function EmailCard({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
@@ -194,7 +217,7 @@ function EmailCard({ settings, onSaved }: { settings: Settings; onSaved: (s: Set
     from_address: e.configured ? (fromMatch?.[2] ?? e.from) : "",
     test_to: me?.user.email ?? "",
   });
-  const { busy, errors, done, run, setErrors, setDone } = useSave(onSaved);
+  const { busy, errors, done, run, setErrors, setDone, unchecked, skipCheck } = useSave(onSaved);
   const [testing, setTesting] = useState(false);
   const set = (k: keyof typeof form) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: ev.target.value }));
@@ -227,6 +250,9 @@ function EmailCard({ settings, onSaved }: { settings: Settings; onSaved: (s: Set
       form.test_to.trim() ? t("setup.email.savedTested", { to: form.test_to.trim() }) : t("setup.saved"),
     );
     if (ok) setForm((f) => ({ ...f, password: "" }));
+  };
+  const skip = async () => {
+    if (await skipCheck()) setForm((f) => ({ ...f, password: "" }));
   };
 
   const sendTest = async () => {
@@ -323,6 +349,7 @@ function EmailCard({ settings, onSaved }: { settings: Settings; onSaved: (s: Set
             </Button>
           )}
         </div>
+        <CheckNote busy={busy} unchecked={unchecked} onSkip={() => void skip()} />
       </form>
     </Section>
   );
@@ -333,7 +360,7 @@ function GoogleCard({ settings, onSaved }: { settings: Settings; onSaved: (s: Se
   const g = settings.google;
   const [form, setForm] = useState({ client_id: g.client_id ?? "", client_secret: "" });
   const [copied, setCopied] = useState(false);
-  const { busy, errors, done, run } = useSave(onSaved);
+  const { busy, errors, done, run, unchecked, skipCheck } = useSave(onSaved);
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
     const ok = await run(
@@ -394,6 +421,15 @@ function GoogleCard({ settings, onSaved }: { settings: Settings; onSaved: (s: Se
             </Button>
           )}
         </div>
+        <CheckNote busy={busy} unchecked={unchecked} onSkip={() => void skipCheck().then((ok) => ok && setForm((f) => ({ ...f, client_secret: "" })))} />
+        <details className="rounded-lg border border-border px-3 py-2 text-[13px] leading-relaxed text-ink-muted" open={g.configured}>
+          <summary className="cursor-pointer font-medium text-ink">{t("setup.google.troubleTitle")}</summary>
+          <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 marker:text-ink-subtle">
+            {(["trouble1", "trouble2", "trouble3", "trouble4", "trouble5"] as const).map((k) => (
+              <li key={k}>{t(`setup.google.${k}`)}</li>
+            ))}
+          </ul>
+        </details>
       </form>
     </Section>
   );
@@ -403,7 +439,7 @@ function AiCard({ settings, onSaved }: { settings: Settings; onSaved: (s: Settin
   const { t } = useI18n();
   const a = settings.ai;
   const [key, setKey] = useState("");
-  const { busy, errors, done, run } = useSave(onSaved);
+  const { busy, errors, done, run, unchecked, skipCheck } = useSave(onSaved);
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
     if (await run("PUT", "ai", { api_key: key.trim() }, t("setup.ai.saved"))) setKey("");
@@ -434,6 +470,7 @@ function AiCard({ settings, onSaved }: { settings: Settings; onSaved: (s: Settin
             </Button>
           )}
         </div>
+        <CheckNote busy={busy} unchecked={unchecked} onSkip={() => void skipCheck().then((ok) => ok && setKey(""))} />
       </form>
     </Section>
   );

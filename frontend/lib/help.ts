@@ -210,8 +210,8 @@ const topics: HelpTopic[] = [
     purpose: "Connect the services every company on this server shares: email sending, Sign in with Google and the AI assistant. Only the server administrator (the first account created) sees this page.",
     steps: [
       "Email: pick your provider (Gmail, Outlook, Zoho...), enter the mailbox address and its password (an App Password for Gmail), and a test address. Saving sends the test first, so a wrong password is caught straight away.",
-      "Google: create a Web OAuth client in Google Cloud, paste the redirect URI shown on the page, then paste the Client ID and secret here.",
-      "AI assistant: paste an Anthropic API key (it starts with sk-ant-).",
+      "Google: create a Web OAuth client in Google Cloud, paste the redirect URI shown on the page, then paste the Client ID and secret here. Saving asks Google to confirm the pair, so a wrong secret is caught straight away.",
+      "AI assistant: paste an Anthropic API key (it starts with sk-ant-). Saving asks Anthropic to confirm the key.",
     ],
     useCases: [
       "A clinic sends appointment reminders and password resets from its own Gmail address.",
@@ -220,6 +220,7 @@ const topics: HelpTopic[] = [
     tips: [
       "Passwords and keys are stored encrypted and never shown again; leave a password blank to keep the saved one.",
       "Values saved here win over the settings file; Remove goes back to the settings file.",
+      "Google sign-in says \"Access blocked\"? Add your Gmail as a test user on Google's OAuth consent screen (Audience), or publish the app.",
       "Lost the administrator account? On the server run \"crm-api make-admin you@example.com\".",
     ],
   },

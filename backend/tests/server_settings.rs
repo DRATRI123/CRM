@@ -3,14 +3,54 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode};
+use axum::{
+    Form, Json, Router,
+    http::{HeaderMap, Method, StatusCode},
+    routing::{get, post},
+};
 use common::Req;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const PW: &str = "Saffron-Ledger-24";
 
+/// Google's token endpoint: it knows one secret, and never the made-up code.
+async fn token(Form(f): Form<std::collections::HashMap<String, String>>) -> (StatusCode, Json<Value>) {
+    if f.get("client_secret").map(String::as_str) == Some("GOCSPX-topsecret") {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid_grant", "error_description": "Malformed auth code." })),
+        )
+    } else {
+        (StatusCode::UNAUTHORIZED, Json(json!({ "error": "invalid_client", "error_description": "Unauthorized" })))
+    }
+}
+
+/// Anthropic's model list: one key works.
+async fn models(headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    match headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
+        Some("sk-ant-api03-secretkey-WXYZ") if headers.contains_key("anthropic-version") => {
+            (StatusCode::OK, Json(json!({ "data": [] })))
+        }
+        _ => (StatusCode::UNAUTHORIZED, Json(json!({ "type": "error", "error": { "type": "authentication_error" } }))),
+    }
+}
+
+async fn fake_services() -> String {
+    let app = Router::new().route("/token", post(token)).route("/v1/models", get(models));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{addr}")
+}
+
 #[tokio::test]
 async fn administrators_set_up_email_google_and_ai_in_the_app() {
+    let base = fake_services().await;
+    // SAFETY: the only test in this binary; set before the configuration is read.
+    unsafe {
+        std::env::set_var("GOOGLE_TOKEN_URL", format!("{base}/token"));
+        std::env::set_var("ANTHROPIC_API_BASE", &base);
+    }
     let Some(app) = common::app().await else { return };
     let (admin_email, admin, _) = app.signup(PW).await;
     let (_, someone, _) = app.signup(PW).await;
@@ -41,6 +81,16 @@ async fn administrators_set_up_email_google_and_ai_in_the_app() {
     // Google: checked, saved, and sign-in is offered at once.
     let r = put(&admin, "google", json!({ "client_id": "not-a-client", "client_secret": "x" })).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Checked with Google: a wrong secret is turned away and nothing is saved.
+    let r = put(
+        &admin,
+        "google",
+        json!({ "client_id": "123-abc.apps.googleusercontent.com", "client_secret": "GOCSPX-wrong" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body.to_string().contains("Google did not accept"), "{:?}", r.body);
+    assert!(app.state.google().is_none());
     let r = put(
         &admin,
         "google",
@@ -57,7 +107,11 @@ async fn administrators_set_up_email_google_and_ai_in_the_app() {
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(app.state.google().unwrap().client_secret, "GOCSPX-topsecret");
 
-    // AI key: only its last four characters come back.
+    // AI key: checked with Anthropic, and only its last four characters come back.
+    let r = put(&admin, "ai", json!({ "api_key": "sk-ant-api03-revoked-0000" })).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body.to_string().contains("did not accept this key"), "{:?}", r.body);
+    assert!(app.state.anthropic_key().is_none());
     let r = put(&admin, "ai", json!({ "api_key": "sk-ant-api03-secretkey-WXYZ" })).await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.body["ai"]["key_hint"], "WXYZ");
@@ -65,7 +119,8 @@ async fn administrators_set_up_email_google_and_ai_in_the_app() {
 
     // Email: validated, the password never shown, kept when not re-entered.
     let mail = json!({ "host": "smtp.gmail.com", "port": 465, "username": "dr.clinic@gmail.com",
-                       "password": "abcd efgh ijkl mnop", "from_name": "Shree <Clinic>", "from_address": "dr.clinic@gmail.com" });
+                       "password": "abcd efgh ijkl mnop", "from_name": "Shree <Clinic>", "from_address": "dr.clinic@gmail.com",
+                       "skip_check": true });
     let r = put(
         &admin,
         "email",
@@ -73,6 +128,14 @@ async fn administrators_set_up_email_google_and_ai_in_the_app() {
     )
     .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // The login is checked with the mail server before saving: none answers here.
+    let unreachable = json!({ "host": "localhost", "port": 1, "username": "a@b.co", "password": "pw",
+                              "from_address": "a@b.co" });
+    let r = put(&admin, "email", unreachable).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body.to_string().contains("could not connect"), "{:?}", r.body);
+    assert!(app.state.smtp_url().is_none());
+    // Saved without the check (as on a computer that is offline now).
     let r = put(&admin, "email", mail.clone()).await;
     assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
     assert_eq!(r.body["email"]["host"], "smtp.gmail.com");
