@@ -595,3 +595,46 @@ async fn imports_check_every_row_and_exports_respect_scope() {
     assert_eq!(post(&app, "/api/v1/imports", &emp.token, co, body(true)).await.status, StatusCode::FORBIDDEN);
     let _ = (mgr.user, emp.user);
 }
+
+#[tokio::test]
+async fn server_setup_status_is_for_admins_and_hides_secrets() {
+    let Some(app) = common::app().await else { return };
+    let (_, owner, _) = app.signup("Saffron-Ledger-24").await;
+    let co = company(&app, &owner, "Setup Check Traders").await;
+    let r = get(&app, "/api/v1/integrations/status", &owner, co).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    let find = |list: &str, id: &str| r.body[list].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap().clone();
+    assert_eq!(find("server", "email")["configured"], false);
+    assert_eq!(find("server", "google_sign_in")["configured"], false);
+    assert_eq!(find("server", "ai")["configured"], false);
+    assert_eq!(find("server", "storage")["configured"], true);
+    assert_eq!(find("company", "sms")["configured"], false);
+    assert_eq!(r.body["signup_open"], true);
+
+    // With mail and Google configured, only the mail host shows.
+    let mut cfg = (*app.state.config).clone();
+    cfg.smtp_url = Some("smtps://me%40clinic.test:s3cret-pass@smtp.clinic.test:465".into());
+    cfg.google = Some(crm_api::config::GoogleConfig {
+        client_id: "id.apps.googleusercontent.com".into(),
+        client_secret: "google-secret-value".into(),
+        redirect_url: "http://localhost:8080/api/v1/auth/google/callback".into(),
+        auth_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
+        token_url: "https://oauth2.googleapis.com/token".into(),
+    });
+    let router = crm_api::router(crm_api::AppState { config: Arc::new(cfg), ..app.state.clone() });
+    let req = Request::builder()
+        .uri("/api/v1/integrations/status")
+        .header(header::AUTHORIZATION, format!("Bearer {owner}"))
+        .header("x-company-id", co.to_string())
+        .body(Body::empty())
+        .unwrap();
+    let res = router.oneshot(req).await.unwrap();
+    let text = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(text.contains(r#""id":"email","configured":true,"detail":"smtp.clinic.test:465""#), "{text}");
+    assert!(text.contains(r#""id":"google_sign_in","configured":true"#), "{text}");
+    assert!(!text.contains("s3cret") && !text.contains("google-secret") && !text.contains("me%40clinic"), "{text}");
+
+    // An employee cannot see it.
+    let emp = join(&app, &owner, co, "employee").await;
+    assert_eq!(get(&app, "/api/v1/integrations/status", &emp.token, co).await.status, StatusCode::FORBIDDEN);
+}

@@ -260,6 +260,7 @@ pub fn router(state: AppState) -> Router {
         .route("/notifications/preferences", get(notify::preferences).put(notify::save_preferences))
         .route("/notifications/{id}", delete(notify::dismiss))
         .route("/notifications/{id}/read", post(notify::mark_read))
+        .route("/integrations/status", get(integrations::status::status))
         .route("/api-keys", get(integrations::api_keys::list).post(integrations::api_keys::create))
         .route("/api-keys/{id}/revoke", post(integrations::api_keys::revoke))
         .route("/webhooks", get(integrations::webhooks::list).post(integrations::webhooks::create))
