@@ -18,7 +18,10 @@ use std::{
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -54,8 +57,8 @@ struct Shared {
     status: Mutex<String>,
     lines: Mutex<VecDeque<String>>,
     launcher: Mutex<Launcher>,
-    /// The built-in progress page, to go back to.
-    splash: Mutex<Option<Url>>,
+    /// The launcher has been started once (when the progress page first loads).
+    started: AtomicBool,
     /// The launcher found Ledger already running (started some other way), so
     /// closing this window must not stop it.
     attached: Mutex<bool>,
@@ -69,7 +72,7 @@ fn main() {
         status: Mutex::new("Getting ready…".into()),
         lines: Mutex::new(VecDeque::new()),
         launcher: Mutex::new(Launcher::default()),
-        splash: Mutex::new(None),
+        started: AtomicBool::new(false),
         attached: Mutex::new(false),
     });
 
@@ -105,11 +108,15 @@ fn main() {
                 .on_page_load(move |window, payload| {
                     if payload.event() == PageLoadEvent::Finished && is_splash(payload.url()) {
                         render(&window, &load_state);
+                        // Start the services once the progress page can show what happens.
+                        if !load_state.started.swap(true, Ordering::SeqCst) {
+                            let (app, state) = (window.app_handle().clone(), load_state.clone());
+                            thread::spawn(move || start(app, state));
+                        }
                     }
                 })
                 .build()?;
-            *state.splash.lock().unwrap() = window.url().ok();
-            start(app.handle().clone(), state);
+            drop(window);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -130,7 +137,7 @@ fn main() {
             // No window (on Windows: the WebView2 runtime is missing). Run Ledger the
             // console way instead: the launcher opens the app in the browser.
             eprintln!("Ledger CRM: the app window could not be created ({e}); starting in a console instead.");
-            let _ = Command::new(launcher_path()).spawn();
+            let _ = Command::new(locate().exe).spawn();
             return;
         }
     };
@@ -155,14 +162,36 @@ fn main() {
 // ---------------------------------------------------------------------------
 // The launcher process
 
-/// `ledger-crm` next to this program (or LEDGER_LAUNCHER, for development).
-fn launcher_path() -> PathBuf {
+/// The launcher, and the folder with its tools and data when that is not the
+/// launcher's own folder.
+struct Located {
+    exe: PathBuf,
+    runtime: Option<PathBuf>,
+}
+
+/// Where the launcher is:
+/// 1. LEDGER_LAUNCHER, if set;
+/// 2. `ledger-crm` next to this program (the installer, the full package);
+/// 3. in a source checkout (`cargo run`), the `.local` folder that
+///    run-crm-local.bat filled, found in a parent folder of this program.
+fn locate() -> Located {
     if let Some(p) = env::var_os("LEDGER_LAUNCHER").filter(|v| !v.is_empty()) {
-        return PathBuf::from(p);
+        return Located { exe: PathBuf::from(p), runtime: None };
     }
     let name = if cfg!(windows) { "ledger-crm.exe" } else { "ledger-crm" };
     let dir = env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
-    dir.join(name)
+    let beside = dir.join(name);
+    if beside.is_file() {
+        return Located { exe: beside, runtime: None };
+    }
+    for up in dir.ancestors().skip(1) {
+        let local = up.join(".local");
+        let exe = local.join("app").join(name);
+        if exe.is_file() {
+            return Located { exe, runtime: Some(local) };
+        }
+    }
+    Located { exe: beside, runtime: None }
 }
 
 /// Where data, settings and logs are (the launcher's rule, without its overrides).
@@ -170,7 +199,11 @@ fn data_dir() -> PathBuf {
     if let Some(p) = env::var_os("CRM_HOME").filter(|v| !v.is_empty()) {
         return PathBuf::from(p);
     }
-    let exe_dir = launcher_path().parent().map(Path::to_path_buf).unwrap_or_default();
+    let located = locate();
+    if let Some(runtime) = located.runtime {
+        return runtime;
+    }
+    let exe_dir = located.exe.parent().map(Path::to_path_buf).unwrap_or_default();
     if exe_dir.join("settings.env").exists() || exe_dir.join("pgdata").exists() {
         return exe_dir;
     }
@@ -190,9 +223,19 @@ fn start(app: AppHandle, state: State) {
     *state.attached.lock().unwrap() = false;
     set(&app, &state, Phase::Starting, "Getting ready…");
 
-    let path = launcher_path();
+    let located = locate();
+    let path = located.exe.clone();
     let mut cmd = Command::new(&path);
     cmd.arg("--no-open").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if let Some(runtime) = &located.runtime {
+        // run-crm-local.bat's layout: tools, app and data all in .local.
+        if env::var_os("CRM_RUNTIME").is_none() {
+            cmd.env("CRM_RUNTIME", runtime);
+        }
+        if env::var_os("CRM_HOME").is_none() {
+            cmd.env("CRM_HOME", runtime);
+        }
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -202,7 +245,10 @@ fn start(app: AppHandle, state: State) {
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            let details = format!("{} could not be started: {e}\nReinstall Ledger CRM.", path.display());
+            let details = format!(
+                "{} could not be started: {e}\n\nInstall Ledger CRM with LedgerCRM-Setup.exe, or, in the source folder,\nrun run-crm-local.bat once so that the .local folder has everything.",
+                path.display()
+            );
             fail(&app, &state, Phase::Failed, "The program that runs the services is missing.", details);
             return;
         }
@@ -410,9 +456,15 @@ fn show_splash(app: &AppHandle, state: &State) {
     let on_splash = w.url().map(|u| is_splash(&u)).unwrap_or(false);
     if on_splash {
         render(&w, state);
-    } else if let Some(url) = state.splash.lock().unwrap().clone() {
-        let _ = w.navigate(url);
+    } else {
+        let _ = w.navigate(splash_url());
     }
+}
+
+/// The built-in progress page (where Tauri serves the app's own files).
+fn splash_url() -> Url {
+    let base = if cfg!(any(windows, target_os = "android")) { "http://tauri.localhost" } else { "tauri://localhost" };
+    Url::parse(&format!("{base}/index.html")).expect("splash url")
 }
 
 /// Show the current state on the progress page (does nothing elsewhere).

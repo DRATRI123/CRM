@@ -149,7 +149,7 @@ INTELLIGENCE_INTERNAL_SECRET=$(openssl rand -hex 32) .venv/bin/uvicorn --factory
 cd frontend && npm install && npm run dev
 ```
 
-**The desktop window** (`desktop-app/`, Tauri 2): `cd desktop-app && cargo run`. It starts `ledger-crm` from next to itself; point `LEDGER_LAUNCHER` at another program to try it (anything that prints progress lines, prints `Ledger CRM is running: http://localhost:3000` when ready, and stops when its stdin closes). On Linux it needs `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev`.
+**The desktop window** (`desktop-app/`, Tauri 2): run `run-crm-local.bat` once (it fills `.local`), then `cd desktop-app && cargo run`. It starts `ledger-crm` from next to itself, or else from the `.local` folder of the checkout it was built in; point `LEDGER_LAUNCHER` at another program to try it (anything that prints progress lines, prints `Ledger CRM is running: http://localhost:3000` when ready, and stops when its stdin closes). On Linux it needs `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev`.
 
 ## Tests
 
