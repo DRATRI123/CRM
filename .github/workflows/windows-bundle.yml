@@ -1,7 +1,12 @@
 # Ready-made Windows build used by run-crm-local.bat, so a PC does not need the
 # C++ build tools, Rust or a 20-40 minute build. Published as the rolling
-# "windows-latest" prerelease: crm-windows-x64.zip plus crm-windows-x64.txt
-# (its SHA-256 and the commit it was built from).
+# "windows-latest" prerelease, each zip with a .txt holding its SHA-256 and
+# the commit it was built from:
+#   crm-windows-x64.zip       the API and the web app (used by update)
+#   crm-windows-x64-full.zip  the same plus everything they run on: Node.js,
+#                             Python with the AI service's packages installed,
+#                             PostgreSQL 16 and the Microsoft C++ runtime
+#                             (used by the first run: one download, no installs)
 name: Windows bundle
 
 on:
@@ -37,6 +42,9 @@ jobs:
 
       - name: Build the API
         working-directory: backend
+        env:
+          # The C++ runtime is built in, so the exe runs on a PC without it.
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked --bin crm-api
 
       - name: Build the web app
@@ -62,6 +70,39 @@ jobs:
           (cd out/app && 7z a -tzip -mx=7 ../crm-windows-x64.zip . > /dev/null)
           sha=$(sha256sum out/crm-windows-x64.zip | cut -d' ' -f1)
           echo "$sha $GITHUB_SHA" > out/crm-windows-x64.txt
+
+      - name: Package with the runtimes
+        env:
+          PG_VERSION: 16.6-1
+          PY_VERSION: 3.13.17
+        run: |
+          set -euo pipefail
+          F=out/full
+          mkdir -p "$F/tools/node" "$F/tools/python" dl
+          cp -r out/app "$F/app"
+          printf '%s\r\n' "$GITHUB_SHA" > "$F/app/commit.txt"
+          # Node.js: the web app's server needs node.exe only.
+          cp "$(dirname "$(command -v node)")/node.exe" "$F/tools/node/"
+          # Python (python.org's official build on NuGet) with the AI service installed.
+          curl -fsSL --retry 3 -o dl/python.zip "https://api.nuget.org/v3-flatcontainer/python/$PY_VERSION/python.$PY_VERSION.nupkg"
+          7z x -odl/python dl/python.zip "tools/*" > /dev/null
+          cp -r dl/python/tools/. "$F/tools/python/"
+          "$F/tools/python/python.exe" -m pip --version > /dev/null 2>&1 || "$F/tools/python/python.exe" -m ensurepip -q
+          "$F/tools/python/python.exe" -m pip install --disable-pip-version-check --no-cache-dir -q ./services/intelligence
+          printf '%s\r\n' "$GITHUB_SHA" > "$F/tools/python/crm-ai.txt"
+          # PostgreSQL 16: the server only (no pgAdmin, documentation or debug symbols).
+          curl -fsSL --retry 3 -o dl/pgsql.zip "https://get.enterprisedb.com/postgresql/postgresql-$PG_VERSION-windows-x64-binaries.zip"
+          7z x -o"$F/tools" dl/pgsql.zip "pgsql/bin/*" "pgsql/lib/*" "pgsql/share/*" > /dev/null
+          rm -f "$F"/tools/pgsql/lib/*.lib
+          # The Microsoft C++ runtime next to PostgreSQL, so it needs no installer.
+          for d in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do cp "/c/Windows/System32/$d" "$F/tools/pgsql/bin/"; done
+          test -f "$F/tools/pgsql/bin/pg_ctl.exe"
+          "$F/tools/pgsql/bin/postgres.exe" --version
+          "$F/tools/python/python.exe" -c "import fastapi, uvicorn; print('python ok')"
+          "$F/tools/node/node.exe" --version
+          (cd "$F" && 7z a -tzip -mx=7 ../crm-windows-x64-full.zip . > /dev/null)
+          sha=$(sha256sum out/crm-windows-x64-full.zip | cut -d' ' -f1)
+          echo "$sha $GITHUB_SHA" > out/crm-windows-x64-full.txt
           ls -l out
 
       - name: Publish
@@ -76,3 +117,5 @@ jobs:
           # The zip first, then the file naming its checksum and commit.
           gh release upload windows-latest out/crm-windows-x64.zip --clobber
           gh release upload windows-latest out/crm-windows-x64.txt --clobber
+          gh release upload windows-latest out/crm-windows-x64-full.zip --clobber
+          gh release upload windows-latest out/crm-windows-x64-full.txt --clobber
