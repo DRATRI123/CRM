@@ -7,6 +7,9 @@
 #                             Python with the AI service's packages installed,
 #                             PostgreSQL 16 and the Microsoft C++ runtime
 #                             (used by the first run: one download, no installs)
+#   LedgerCRM-Setup.exe       a Windows installer made from the full package, with
+#                             Start-menu and desktop shortcuts (desktop/installer.iss)
+# ledger-crm.exe (desktop/) runs it all from one window.
 name: Windows bundle
 
 on:
@@ -33,7 +36,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: backend
+          workspaces: |
+            backend
+            desktop
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -46,6 +51,12 @@ jobs:
           # The C++ runtime is built in, so the exe runs on a PC without it.
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked --bin crm-api
+
+      - name: Build the launcher
+        working-directory: desktop
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked
 
       - name: Build the web app
         working-directory: frontend
@@ -62,6 +73,7 @@ jobs:
         run: |
           mkdir -p out/app
           cp backend/target/release/crm-api.exe out/app/
+          cp desktop/target/release/ledger-crm.exe out/app/
           cp -r frontend/.next/standalone out/app/standalone
           mkdir -p out/app/standalone/.next
           cp -r frontend/.next/static out/app/standalone/.next/static
@@ -100,10 +112,21 @@ jobs:
           "$F/tools/pgsql/bin/postgres.exe" --version
           "$F/tools/python/python.exe" -c "import fastapi, uvicorn; print('python ok')"
           "$F/tools/node/node.exe" --version
+          # The installer starts the launcher from the top folder (next to tools\ and app\).
+          cp desktop/target/release/ledger-crm.exe "$F/"
           (cd "$F" && 7z a -tzip -mx=7 ../crm-windows-x64-full.zip . > /dev/null)
           sha=$(sha256sum out/crm-windows-x64-full.zip | cut -d' ' -f1)
           echo "$sha $GITHUB_SHA" > out/crm-windows-x64-full.txt
           ls -l out
+
+      - name: Build the installer
+        run: |
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then choco install innosetup -y --no-progress > /dev/null; fi
+          "$ISCC" -Q "-DAppVersion=0.1.${{ github.run_number }}" "-DSourceDir=$(cygpath -w "$PWD/out/full")" "-O$(cygpath -w "$PWD/out")" desktop/installer.iss
+          ls -l out/LedgerCRM-Setup.exe
+          sha=$(sha256sum out/LedgerCRM-Setup.exe | cut -d' ' -f1)
+          echo "$sha $GITHUB_SHA" > out/LedgerCRM-Setup.txt
 
       - name: Publish
         env:
@@ -119,3 +142,5 @@ jobs:
           gh release upload windows-latest out/crm-windows-x64.txt --clobber
           gh release upload windows-latest out/crm-windows-x64-full.zip --clobber
           gh release upload windows-latest out/crm-windows-x64-full.txt --clobber
+          gh release upload windows-latest out/LedgerCRM-Setup.exe --clobber
+          gh release upload windows-latest out/LedgerCRM-Setup.txt --clobber
