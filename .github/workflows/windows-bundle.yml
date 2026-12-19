@@ -1,0 +1,78 @@
+# Ready-made Windows build used by run-crm-local.bat, so a PC does not need the
+# C++ build tools, Rust or a 20-40 minute build. Published as the rolling
+# "windows-latest" prerelease: crm-windows-x64.zip plus crm-windows-x64.txt
+# (its SHA-256 and the commit it was built from).
+name: Windows bundle
+
+on:
+  push:
+    paths-ignore: ["docs/**", "**.md"]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-bundle
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the API
+        working-directory: backend
+        run: cargo build --release --locked --bin crm-api
+
+      - name: Build the web app
+        working-directory: frontend
+        env:
+          # The same address run-crm-local.bat serves the API on.
+          NEXT_PUBLIC_API_URL: http://localhost:8080
+          NEXT_TELEMETRY_DISABLED: "1"
+          BUILD_ID: ${{ github.sha }}
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Package
+        run: |
+          mkdir -p out/app
+          cp backend/target/release/crm-api.exe out/app/
+          cp -r frontend/.next/standalone out/app/standalone
+          mkdir -p out/app/standalone/.next
+          cp -r frontend/.next/static out/app/standalone/.next/static
+          cp -r frontend/public out/app/standalone/public
+          test -f out/app/standalone/server.js
+          (cd out/app && 7z a -tzip -mx=7 ../crm-windows-x64.zip . > /dev/null)
+          sha=$(sha256sum out/crm-windows-x64.zip | cut -d' ' -f1)
+          echo "$sha $GITHUB_SHA" > out/crm-windows-x64.txt
+          ls -l out
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view windows-latest > /dev/null 2>&1; then
+            gh release create windows-latest --prerelease --target "$GITHUB_SHA" \
+              --title "Windows build (latest)" \
+              --notes "Used by run-crm-local.bat. Rebuilt on every push to the default branch."
+          fi
+          # The zip first, then the file naming its checksum and commit.
+          gh release upload windows-latest out/crm-windows-x64.zip --clobber
+          gh release upload windows-latest out/crm-windows-x64.txt --clobber
