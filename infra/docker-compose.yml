@@ -67,6 +67,9 @@ services:
       PUBLIC_WEB_URL: http://localhost:3000
       INTELLIGENCE_URL: http://intelligence:8090
       INTELLIGENCE_INTERNAL_SECRET: ${INTELLIGENCE_INTERNAL_SECRET:?set in .env}
+      # Outgoing mail; without SMTP_URL it is written to the log (run-crm.bat email sets these).
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-Ledger <no-reply@localhost>}
       STORAGE_BACKEND: s3
       S3_ENDPOINT: http://minio:9000
       S3_BUCKET: crm-files

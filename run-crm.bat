@@ -8,6 +8,7 @@ rem    run-crm.bat status     show what is running
 rem    run-crm.bat logs       follow the logs (Ctrl+C to leave)
 rem    run-crm.bat update     get the latest code (git pull), rebuild, restart
 rem    run-crm.bat reset      DELETE all data and secrets, start from nothing
+rem    run-crm.bat email      set up sending email (Gmail or any provider)
 rem
 rem  Needs Windows 10/11 (64-bit). Docker Desktop is installed with winget
 rem  if it is missing. The first build takes 10-20 minutes; later starts are
@@ -32,8 +33,9 @@ if /i "%ACTION%"=="status" goto :status
 if /i "%ACTION%"=="logs"   goto :logs
 if /i "%ACTION%"=="update" goto :update
 if /i "%ACTION%"=="reset"  goto :reset
+if /i "%ACTION%"=="email"  goto :email
 echo Unknown command "%ACTION%".
-echo Use: run-crm.bat [start ^| stop ^| status ^| logs ^| update ^| reset]
+echo Use: run-crm.bat [start ^| stop ^| status ^| logs ^| update ^| reset ^| email]
 exit /b 1
 
 rem ---------------------------------------------------------------------------
@@ -96,6 +98,38 @@ if errorlevel 1 (
   goto :fail
 )
 goto :start
+
+:email
+if not exist ".env" (
+  echo Run run-crm.bat once first, then set up email.
+  goto :fail
+)
+echo.
+echo  Email setup. Password resets, team invitations, reminders and approvals
+echo  are sent from this address. Any email account works.
+echo.
+set "EM_FILE=%CD%\.env"
+set "EM_OUT=%TEMP%\crm-email-address.txt"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $addr=([string](Read-Host 'Email address the CRM sends from, e.g. clinic@gmail.com')).Trim(); if($addr -notmatch '^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$'){ Write-Host 'That is not an email address.'; exit 1 }; $dom=$addr.Split('@')[1].ToLower(); $known=@{ 'gmail.com'='smtp.gmail.com'; 'googlemail.com'='smtp.gmail.com'; 'yahoo.com'='smtp.mail.yahoo.com'; 'yahoo.co.in'='smtp.mail.yahoo.com'; 'zoho.com'='smtp.zoho.com'; 'zohomail.com'='smtp.zoho.com'; 'zoho.in'='smtp.zoho.in'; 'zohomail.in'='smtp.zoho.in' }; $h=$known[$dom]; $port=465; if($h){ Write-Host ('  Mail server: '+$h+', port 465') } else { Write-Host '  Your email provider tells you its SMTP server, often in its help pages or admin panel.'; $h=([string](Read-Host 'SMTP server, e.g. smtp.yourdomain.com')).Trim(); if($h -notmatch '^[A-Za-z0-9.-]+$'){ Write-Host 'That is not a server name.'; exit 1 }; $p=([string](Read-Host 'Port: 465 or 587 [465]')).Trim(); if($p){ $port=[int]$p } }; $gmail=$h -eq 'smtp.gmail.com'; if($gmail){ Write-Host '  Gmail needs an App Password, not your normal password:'; Write-Host '  turn on 2-Step Verification, then create one at https://myaccount.google.com/apppasswords' } elseif($known[$dom]){ Write-Host '  Use an app password from your email account security settings.' }; $user=([string](Read-Host ('Login name ['+$addr+']'))).Trim(); if(-not $user){ $user=$addr }; $sec=Read-Host 'Password - not shown while you type' -AsSecureString; $pw=[Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)); if($gmail){ $pw=$pw -replace '\s','' }; if(-not $pw){ Write-Host 'No password given.'; exit 1 }; $name=([string](Read-Host 'Sender name people see [Ledger CRM]')) -replace '[<>,;:\\\[\]()@#$]',''; $name=$name.Trim(); if(-not $name){ $name='Ledger CRM' }; $cred=[Uri]::EscapeDataString($user)+':'+[Uri]::EscapeDataString($pw)+'@'+$h; if($port -eq 465){ $url='smtps://'+$cred+':465' } else { $url='smtp://'+$cred+':'+$port+'?tls=required' }; $f=$env:EM_FILE; $lines=@(); if(Test-Path -LiteralPath $f){ $lines=@(Get-Content -LiteralPath $f | Where-Object { $_ -notmatch '^(SMTP_URL|MAIL_FROM)=' }) }; $lines+=('SMTP_URL='+$url); $lines+=('MAIL_FROM='+$name+' <'+$addr+'>'); [IO.File]::WriteAllText($f, (($lines -join [char]10)+[char]10), (New-Object Text.UTF8Encoding $false)); [IO.File]::WriteAllText($env:EM_OUT, $addr); Write-Host '  Saved.'"
+if errorlevel 1 goto :fail
+set "TEST_TO="
+set /p TEST_TO=<"%EM_OUT%"
+del /q "%EM_OUT%" >nul 2>nul
+echo   Restarting the API with these settings...
+%COMPOSE% up -d --build api
+if errorlevel 1 goto :fail
+echo   Sending a test email to %TEST_TO%...
+%COMPOSE% exec -T api crm-api mail-test "%TEST_TO%"
+if errorlevel 1 goto :email_failed
+echo   Test email sent. Look in the inbox, and the spam folder, of %TEST_TO%.
+goto :done
+:email_failed
+echo.
+echo The test email could not be sent; the settings are saved anyway.
+echo  - Gmail, Yahoo, Zoho: use an App Password, not your normal password.
+echo  - Check the server name and port with your email provider.
+echo Run %~nx0 email again to change them.
+goto :fail
 
 :reset
 echo.

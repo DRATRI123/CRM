@@ -44,6 +44,16 @@ The first run takes the download plus a minute or two; later starts take seconds
 
 Everything it creates stays in the `.local` folder: tools, app, database, uploaded files, settings with generated secrets, and logs. It takes the same commands as `run-crm.bat` (`stop`, `status`, `logs`, `update`, `reset`). `update` gets the latest code and the smaller app-only package (about 30 MB); `reset` keeps the tools and app. Redis and S3 are not needed this way: rate limits are kept in memory and files on disk.
 
+### Sending email
+
+The CRM emails password resets, team invitations, reminders and approval requests through any email account (SMTP). Until you set one up, those emails only go to the API log.
+
+Run **`run-crm-local.bat email`** (or `run-crm.bat email` with Docker) and answer the questions: the address to send from, its password and the name people see. Gmail, Yahoo and Zoho servers are filled in for you; for any other provider, give its SMTP server and port (465 or 587). It saves the settings, sends you a test email and restarts the CRM. Run it again to change them.
+
+**Gmail:** use an *App Password*, not your normal password. Turn on 2-Step Verification for the account, then create one at https://myaccount.google.com/apppasswords and paste its 16 letters. A Gmail account sends up to about 500 emails a day; for more, use your domain's mail service or a sending service such as Amazon SES, SendGrid or Brevo (their SMTP settings work the same way).
+
+The settings are `SMTP_URL` and `MAIL_FROM` (in `.local\settings.env`, or `.env` with Docker), for example `SMTP_URL=smtps://you%40gmail.com:apppassword@smtp.gmail.com:465` and `MAIL_FROM=My Clinic <you@gmail.com>`. `crm-api mail-test you@example.com` sends a test with them.
+
 ## Run everything with Docker
 
 ```bash

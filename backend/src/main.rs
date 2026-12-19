@@ -1,5 +1,5 @@
 use anyhow::Context;
-use crm_api::{AppState, automation, config::Config, db, ops, router, telemetry};
+use crm_api::{AppState, automation, config::Config, db, mail, ops, router, telemetry};
 use tokio::net::TcpListener;
 
 #[tokio::main]
@@ -55,9 +55,25 @@ async fn main() -> anyhow::Result<()> {
             }
             return Ok(());
         }
+        Some("mail-test") => {
+            // `mail-test <address>`: send one message with SMTP_URL and MAIL_FROM to check them.
+            let to = std::env::args().nth(2).context("usage: crm-api mail-test <email address>")?;
+            let url = config.smtp_url.as_deref().context("SMTP_URL is not set, so no email can be sent")?;
+            let mailer = mail::Mailer::from_config(Some(url), &config.mail_from).context("SMTP_URL is not valid")?;
+            mailer
+                .send(mail::OutgoingMail {
+                    to: to.clone(),
+                    subject: "Ledger CRM: test email".into(),
+                    body: "Email from Ledger CRM works. Password resets, invitations and reminders will be sent from this address.".into(),
+                })
+                .await
+                .context("the mail server refused the message")?;
+            println!("Test email sent to {to}.");
+            return Ok(());
+        }
         Some("serve") | Some("worker") | None => {}
         Some(other) => anyhow::bail!(
-            "unknown command `{other}` (expected `serve`, `worker`, `migrate`, `rotate-keys [--check]`, `verify` or `health`)"
+            "unknown command `{other}` (expected `serve`, `worker`, `migrate`, `rotate-keys [--check]`, `verify`, `mail-test <address>` or `health`)"
         ),
     }
     let worker_only = std::env::args().nth(1).as_deref() == Some("worker");
