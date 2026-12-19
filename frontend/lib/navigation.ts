@@ -33,6 +33,7 @@ import {
   History,
   KeyRound,
   LayoutDashboard,
+  LifeBuoy,
   MailPlus,
   Network,
   Palette,
@@ -135,6 +136,7 @@ export const navigation: NavSection[] = [
   {
     label: "nav.section.platform",
     items: [
+      { href: "/help", label: "nav.help", icon: LifeBuoy, keywords: ["help", "guide", "how to", "manual", "tutorial", "use case", "info"] },
       { href: "/status", label: "nav.status", icon: Activity, keywords: ["health", "status", "permissions", "api"] },
       { href: "/design", label: "nav.design", icon: Palette, keywords: ["tokens", "colors", "components", "ui"] },
     ],

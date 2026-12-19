@@ -95,6 +95,8 @@ Add `--profile observability` for Prometheus (http://localhost:9090, with the al
 | `infra/backup/restore-drill.sh` | Restore the latest dump into a scratch database, verify it, report the time |
 | `infra/loadtest/loadtest.py` | Load test with p50/p95/p99 and error-rate thresholds |
 
+How to use each part of the app, with examples: [docs/USER_GUIDE.md](docs/USER_GUIDE.md) (the same guide is in the app, behind the **i** next to every page title and under **Help & guide**).
+
 Procedures (deploy, rollback, key rotation, incidents) are in [docs/RUNBOOKS.md](docs/RUNBOOKS.md).
 
 ## Production

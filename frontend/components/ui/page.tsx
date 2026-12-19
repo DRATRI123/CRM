@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
+import { HelpButton } from "@/components/help/help-button";
 import { cn } from "@/lib/cn";
 
 export function PageHeader({
@@ -18,7 +19,10 @@ export function PageHeader({
     <header className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         {eyebrow && <div className="mb-1.5 text-[12px] font-medium text-ink-subtle">{eyebrow}</div>}
-        <h1 className="text-[26px] font-semibold tracking-[-0.02em]">{title}</h1>
+        <div className="flex items-center gap-1">
+          <h1 className="text-[26px] font-semibold tracking-[-0.02em]">{title}</h1>
+          <HelpButton className="text-ink-subtle" />
+        </div>
         {description && <p className="mt-1 max-w-2xl text-sm text-ink-muted">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
