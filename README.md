@@ -55,7 +55,7 @@ Everything it creates stays in the `.local` folder: tools, app, database, upload
 
 ### Set up email, Google sign-in and AI inside the app
 
-Open the app and go to **Server setup** (in the menu under *Account*, or the button on *Integrations → Setup*). It has a form for each service:
+Everything is set up inside the app; nothing needs a command window. After the first sign-in, the Home page shows **Connect your services** with Email, Google sign-in and AI assistant; each opens its own tab of **Server setup** (also in the menu under *Account*, in the desktop app's *Ledger CRM* menu, and on *Integrations → Setup*):
 
 - **Email**: choose Gmail, Outlook, Yahoo, Zoho or another server, enter the mailbox address, its password (a Gmail *App Password*) and a test address. **Save and send test** sends the test first and saves only if it went out, so a wrong password shows straight away.
 - **Sign in with Google**: the page shows the redirect URI to paste into Google Cloud and takes the Client ID and secret.
@@ -63,7 +63,7 @@ Open the app and go to **Server setup** (in the menu under *Account*, or the but
 
 The changes apply within a minute with no restart. Passwords and keys are stored encrypted with `DATA_ENCRYPTION_KEY` (and included in `rotate-keys`), are never shown again, and win over the same settings in the settings file; **Remove** goes back to the file. Only the server administrator sees the page: the first account created on the server becomes the administrator when it signs in. To make another account one, run `crm-api make-admin someone@example.com` where the API runs (with its settings loaded).
 
-The command-line ways below still work and are handy on a server.
+The settings-file and command-line ways below are only needed on a server without a browser.
 
 ### Sending email
 

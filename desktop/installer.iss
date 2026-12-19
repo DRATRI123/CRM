@@ -58,8 +58,6 @@ Source: "assets\ledger.ico"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{group}\Ledger CRM"; Filename: "{app}\LedgerCRM.exe"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"; Comment: "Start Ledger CRM in its own window"
 Name: "{group}\Ledger CRM (console window)"; Filename: "{app}\ledger-crm.exe"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"; Comment: "Start Ledger CRM from a console window and open it in the browser"
 Name: "{group}\Stop Ledger CRM"; Filename: "{app}\ledger-crm.exe"; Parameters: "--stop"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"
-Name: "{group}\Set up email for Ledger CRM"; Filename: "{app}\ledger-crm.exe"; Parameters: "--email"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"
-Name: "{group}\Set up Google sign-in for Ledger CRM"; Filename: "{app}\ledger-crm.exe"; Parameters: "--google"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"
 Name: "{group}\Ledger CRM data folder"; Filename: "{localappdata}\LedgerCRM"
 Name: "{autodesktop}\Ledger CRM"; Filename: "{app}\LedgerCRM.exe"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"; Tasks: desktopicon
 

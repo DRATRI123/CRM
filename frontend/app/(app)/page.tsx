@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Building2, Check, History, MailPlus, Network, Users } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Building2, Check, History, KeyRound, Mail, MailPlus, Network, Sparkles, Users } from "lucide-react";
 
 import { ActivityItem } from "@/components/org/activity-item";
 import { CompanyMark } from "@/components/shell/company-switcher";
@@ -36,6 +36,44 @@ function Stat({ label, value, href, icon: Icon }: { label: string; value: number
   );
 }
 
+type ServerStatus = { email: { configured: boolean }; google: { configured: boolean }; ai: { configured: boolean } };
+
+/** For the server administrator until email, Google sign-in and AI are all connected. */
+function ConnectServices({ status }: { status: ServerStatus }) {
+  const { t } = useI18n();
+  const items = [
+    { key: "email", icon: Mail, done: status.email.configured },
+    { key: "google", icon: KeyRound, done: status.google.configured },
+    { key: "ai", icon: Sparkles, done: status.ai.configured },
+  ] as const;
+  if (items.every((i) => i.done)) return null;
+  return (
+    <Card className="p-5">
+      <h2 className="text-[15px] font-semibold">{t("overview.connect.title")}</h2>
+      <p className="mt-1 text-[13px] text-ink-muted">{t("overview.connect.hint")}</p>
+      <ul className="mt-4 grid gap-2 md:grid-cols-3">
+        {items.map(({ key, icon: Icon, done }) => (
+          <li key={key}>
+            <Link
+              href={`/setup?tab=${key}`}
+              className="flex h-full items-start gap-3 rounded-md border border-border p-3 transition-colors hover:border-border-strong hover:bg-surface-sunken"
+            >
+              <Icon className="mt-0.5 size-4 shrink-0 text-ink-muted" aria-hidden />
+              <span className="flex-1">
+                <span className="block text-[13.5px] font-medium">{t(`setup.tab.${key}`)}</span>
+                <span className={cn("block text-[12.5px]", done ? "text-success" : "text-ink-subtle")}>
+                  {t(done ? "int.setup.on" : `overview.connect.${key}`)}
+                </span>
+              </span>
+              {done ? <Check className="size-4 text-success" aria-hidden /> : <ArrowRight className="mt-0.5 size-3.5 text-ink-subtle" aria-hidden />}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 export default function OverviewPage() {
   const { t } = useI18n();
   const { me, request } = useAuth();
@@ -59,6 +97,9 @@ export default function OverviewPage() {
   const ownsAny = me?.companies.some((c) => c.is_owner) ?? false;
   const portfolio = useResource(ownsAny ? fetchPortfolio : null);
 
+  const fetchServer = useCallback(() => request<ServerStatus>("/api/v1/server/settings"), [request]);
+  const server = useResource(me?.user.is_platform_admin ? fetchServer : null);
+
   const d = org.data;
   const pending = d?.invitations?.filter((i) => i.status === "pending").length;
   const name = (me?.user.display_name || me?.user.full_name || "").split(" ")[0] ?? "";
@@ -81,6 +122,8 @@ export default function OverviewPage() {
         <h1 className="text-[28px] font-semibold tracking-[-0.02em]">{t(greetingKey(new Date().getHours()), { name })}</h1>
         <p className="text-sm text-ink-muted">{t("overview.subtitle")}</p>
       </header>
+
+      {server.data && <ConnectServices status={server.data} />}
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label={t("overview.atAGlance")}>
         {can("company.members.view") && <Stat label={t("nav.people")} value={d?.members?.length} href="/organisation/people" icon={Users} />}

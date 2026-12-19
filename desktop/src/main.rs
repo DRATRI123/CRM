@@ -303,10 +303,8 @@ fn run(p: &Paths, args: &[String]) -> Res<()> {
     println!();
     println!("  Ledger CRM is running: {APP_URL}");
     println!("  Data, settings and logs: {}", p.home.display());
-    if settings::get(&settings, "SMTP_URL").is_none() {
-        println!("  Email is not set up yet, so emails only go to the log. To set it up, use");
-        println!("  \"Set up email for Ledger CRM\" in the Start menu (or run-crm-local.bat email).");
-    }
+    println!("  Email, Google sign-in and the AI assistant: set them up in the app,");
+    println!("  menu Server setup (the first account created is the administrator).");
     println!();
     println!("  Keep this window open while you use Ledger CRM (you can minimize it).");
     println!("  Press Enter to open the app again; type q and Enter, or close this window, to stop.");
@@ -533,18 +531,8 @@ fn ensure_settings(p: &Paths) -> Res<Settings> {
                 p.pgdata.display()
             ));
         }
-        let mut key = String::new();
-        if io::stdin().is_terminal() {
-            println!();
-            println!("  First start. Optional: an Anthropic API key turns on the AI assistant.");
-            println!("  Without one the assistant is off and everything else works; you can add");
-            println!("  it later in {} as ANTHROPIC_API_KEY=...", p.settings.display());
-            print!("  Paste the key, or just press Enter to skip: ");
-            let _ = io::stdout().flush();
-            let _ = io::stdin().read_line(&mut key);
-            println!();
-        }
-        let text = settings::generate(&key).map_err(|e| format!("Cannot create secrets: {e}"))?;
+        // Email, Google sign-in and the AI key are set up in the app (Server setup).
+        let text = settings::generate("").map_err(|e| format!("Cannot create secrets: {e}"))?;
         settings::write_private(&p.settings, &text)
             .map_err(|e| format!("Cannot write {}: {e}", p.settings.display()))?;
     }

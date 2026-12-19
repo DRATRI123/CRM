@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Check, Copy, KeyRound, Mail, ServerCog, Sparkles } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Alert, Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Tabs } from "@/components/ui/tabs";
 import { EmptyState, SkeletonRows } from "@/components/ui/page";
 import { useAuth } from "@/lib/auth";
 import { toFormErrors, type FormErrors } from "@/lib/form";
@@ -44,8 +46,23 @@ function providerFor(host?: string): Provider {
 
 const cap = (m?: string) => (m ? m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : ".") : undefined);
 
+type Section = "email" | "google" | "ai";
+const SECTIONS: Section[] = ["email", "google", "ai"];
+
 export default function ServerSetupPage() {
+  return (
+    <Suspense fallback={null}>
+      <ServerSetup />
+    </Suspense>
+  );
+}
+
+function ServerSetup() {
   const { t } = useI18n();
+  const router = useRouter();
+  const params = useSearchParams();
+  const asked = params.get("tab") as Section | null;
+  const section: Section = asked && SECTIONS.includes(asked) ? asked : "email";
   const { me, request } = useAuth();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,9 +93,18 @@ export default function ServerSetupPage() {
         <SkeletonRows rows={6} />
       ) : (
         <>
-          <EmailCard settings={settings} onSaved={setSettings} />
-          <GoogleCard settings={settings} onSaved={setSettings} />
-          <AiCard settings={settings} onSaved={setSettings} />
+          <Tabs
+            label={t("setup.title")}
+            value={section}
+            onChange={(k) => router.replace(`/setup?tab=${k}`)}
+            items={SECTIONS.map((k) => ({
+              key: k,
+              label: `${settings[k].configured ? "✓ " : ""}${t(`setup.tab.${k}` as MessageKey)}`,
+            }))}
+          />
+          {section === "email" && <EmailCard settings={settings} onSaved={setSettings} />}
+          {section === "google" && <GoogleCard settings={settings} onSaved={setSettings} />}
+          {section === "ai" && <AiCard settings={settings} onSaved={setSettings} />}
           <p className="text-[12.5px] text-ink-subtle">
             {t(settings.signup_open ? "int.setup.signupOpen" : "int.setup.signupClosed")}{" "}
             <Link href="/integrations" className="text-accent hover:underline">
