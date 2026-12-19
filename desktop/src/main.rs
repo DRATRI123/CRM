@@ -4,6 +4,7 @@
 //!
 //!   ledger-crm              start (or, if it is already running, just open it)
 //!   ledger-crm --stop       stop a running copy
+//!   ledger-crm --email      set up sending email, send a test, then start
 //!   ledger-crm --no-open    start without opening the app window
 //!   ledger-crm --home DIR   where data, settings and logs live
 //!   ledger-crm --runtime DIR  where tools\ and app\ are (default: next to this program)
@@ -53,7 +54,15 @@ fn main() -> ExitCode {
         );
         Ok(())
     } else {
-        Paths::resolve(&args).and_then(|p| if args.iter().any(|a| a == "--stop") { stop(&p) } else { run(&p, &args) })
+        Paths::resolve(&args).and_then(|p| {
+            if args.iter().any(|a| a == "--stop") {
+                stop(&p)
+            } else if args.iter().any(|a| a == "--email") {
+                email(&p, &args)
+            } else {
+                run(&p, &args)
+            }
+        })
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -274,7 +283,8 @@ fn run(p: &Paths, args: &[String]) -> Res<()> {
     println!("  Ledger CRM is running: {APP_URL}");
     println!("  Data, settings and logs: {}", p.home.display());
     if settings::get(&settings, "SMTP_URL").is_none() {
-        println!("  Email is not set up yet, so emails go to the log (see the Integrations page).");
+        println!("  Email is not set up yet, so emails only go to the log. To set it up, use");
+        println!("  \"Set up email for Ledger CRM\" in the Start menu (or run-crm-local.bat email).");
     }
     println!();
     println!("  Keep this window open while you use Ledger CRM (you can minimize it).");
@@ -374,17 +384,62 @@ fn save_pids(p: &Paths, services: &[Service]) {
 
 /// `--stop`: ends a copy started earlier (from another window or a shortcut).
 fn stop(p: &Paths) -> Res<()> {
-    let pids = fs::read_to_string(p.home.join("launcher.pid")).unwrap_or_default();
-    // The launcher first, so it does not restart the services as they stop.
-    for pid in pids.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
-        platform::kill_pid(pid);
-    }
+    // The database first, while the launcher still holds it (on Windows,
+    // ending the launcher ends everything it started at once).
     let mut stop = Command::new(p.pg("pg_ctl"));
     stop.arg("stop").arg("-D").arg(&p.pgdata).args(["-m", "fast", "-w", "-t", "20"]);
     let _ = quiet(stop).status();
+    // Then the launcher, so it does not restart the services, then the services.
+    let pids = fs::read_to_string(p.home.join("launcher.pid")).unwrap_or_default();
+    for pid in pids.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
+        platform::kill_pid(pid);
+    }
     let _ = fs::remove_file(p.home.join("launcher.pid"));
     println!("  Ledger CRM is stopped. Your data is kept.");
     Ok(())
+}
+
+/// `--email`: asks for the sending account (PowerShell, password hidden),
+/// saves SMTP_URL and MAIL_FROM in the settings, sends a test email with the
+/// API's `mail-test`, then (re)starts Ledger CRM in this window to use them.
+fn email(p: &Paths, args: &[String]) -> Res<()> {
+    if !p.settings.is_file() {
+        return Err("Start Ledger CRM once first, then set up email.".into());
+    }
+    println!();
+    println!("  Email setup. Password resets, team invitations, reminders and approvals");
+    println!("  are sent from this address. Any email account works.");
+    println!();
+    let out = p.home.join("email-address.txt");
+    let _ = fs::remove_file(&out);
+    let shell = if cfg!(windows) { "powershell" } else { "pwsh" };
+    let asked = Command::new(shell)
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", include_str!("email.ps1")])
+        .env("EM_FILE", &p.settings)
+        .env("EM_OUT", &out)
+        .status()
+        .map_err(|e| format!("Cannot run {shell}: {e}"))?;
+    if !asked.success() {
+        return Err("Email was not set up.".into());
+    }
+    let to = fs::read_to_string(&out).unwrap_or_default().trim().to_owned();
+    let _ = fs::remove_file(&out);
+    let settings = settings::load(&p.settings).map_err(|e| e.to_string())?;
+    println!("  Sending a test email to {to}...");
+    let log = p.logs.join("mail-test.log");
+    fs::create_dir_all(&p.logs).map_err(|e| e.to_string())?;
+    let mut test = Command::new(&p.api);
+    test.arg("mail-test").arg(&to).envs(service_env(p, &settings));
+    if let Err(e) = run_logged(test, &log, "Sending the test email") {
+        return Err(format!(
+            "{e}\n\n  The settings are saved anyway.\n   - Gmail, Yahoo, Zoho: use an App Password, not your normal password.\n   - Check the server name and port with your email provider.\n  Set up email again to change them."
+        ));
+    }
+    println!("  Test email sent. Look in the inbox, and the spam folder, of {to}.");
+    println!();
+    println!("  Starting Ledger CRM with the new email settings...");
+    stop(p)?;
+    run(p, args)
 }
 
 // ---------------------------------------------------------------------------

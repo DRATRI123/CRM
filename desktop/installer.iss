@@ -51,6 +51,7 @@ Source: "assets\ledger.ico"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\Ledger CRM"; Filename: "{app}\ledger-crm.exe"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"; Comment: "Start Ledger CRM and open it"
 Name: "{group}\Stop Ledger CRM"; Filename: "{app}\ledger-crm.exe"; Parameters: "--stop"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"
+Name: "{group}\Set up email for Ledger CRM"; Filename: "{app}\ledger-crm.exe"; Parameters: "--email"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"
 Name: "{group}\Ledger CRM data folder"; Filename: "{localappdata}\LedgerCRM"
 Name: "{autodesktop}\Ledger CRM"; Filename: "{app}\ledger-crm.exe"; WorkingDir: "{app}"; IconFilename: "{app}\ledger.ico"; Tasks: desktopicon
 

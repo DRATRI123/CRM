@@ -33,22 +33,29 @@ The first build takes 10–20 minutes; later starts are quick. Give Docker Deskt
 
 Keep `.env` safe. The database was created with its passwords, so the script refuses to make new secrets while old data exists.
 
-### Windows without Docker
+### Windows: the installer (easiest)
+
+Download **`LedgerCRM-Setup.exe`** from the repository's Releases page (release `windows-latest`) and run it. It installs for your Windows user only, with no administrator rights and no other programs to install. It adds **Ledger CRM** to the Start menu and, if you tick it, to the desktop.
+
+Click **Ledger CRM** to start it. The first start creates the database and asks for an optional Anthropic key; later starts take a few seconds. One small window shows that it is running and the app opens in its own window. Keep that small window open while you work (minimize it if you like). Press Enter in it to open the app again; close it, or type `q` and Enter, to stop. **Stop Ledger CRM** in the Start menu stops it too.
+
+Your data, settings and logs live in `%LOCALAPPDATA%\LedgerCRM` (Start menu: **Ledger CRM data folder**). Installing a newer version, or uninstalling, keeps them.
+
+### Windows without Docker, from this folder
 
 Double-click **`run-crm-local.bat`**. It does the following:
 1. Downloads **one** ready-made package (about 140 MB, checksum-checked) with the API, the web app, Node.js, Python with the AI service installed, PostgreSQL 16 and the Microsoft C++ runtime. GitHub builds it from this repository on every push (`.github/workflows/windows-bundle.yml`, release `windows-latest`). Nothing is installed into Windows, and nothing asks for permission.
-2. Creates its own database on port 5433, so it does not clash with another PostgreSQL.
-3. Runs each service in its own minimized window, then opens http://localhost:3000.
+2. Starts everything **in that same window** with the launcher (`desktop/`, `ledger-crm.exe`): its own database on port 5433, the API, the AI service and the web app, hidden in the background. Then it opens http://localhost:3000. Close the window to stop.
 
 The first run takes the download plus a minute or two; later starts take seconds. If the package cannot be downloaded, it fetches each tool from its publisher instead, and as a last resort builds from source (Rust and the Microsoft C++ build tools, 20–40 minutes). `set CRM_BUILD_FROM_SOURCE=1` before running forces a build from source.
 
-Everything it creates stays in the `.local` folder: tools, app, database, uploaded files, settings with generated secrets, and logs. It takes the same commands as `run-crm.bat` (`stop`, `status`, `logs`, `update`, `reset`). `update` gets the latest code and the smaller app-only package (about 30 MB); `reset` keeps the tools and app. Redis and S3 are not needed this way: rate limits are kept in memory and files on disk.
+Everything it creates stays in the `.local` folder: tools, app, database, uploaded files, settings with generated secrets, and logs. It takes the same commands as `run-crm.bat` (`stop`, `status`, `logs`, `update`, `reset`, `email`). `update` gets the latest code and the smaller app-only package (about 30 MB); `reset` keeps the tools and app. Redis and S3 are not needed this way: rate limits are kept in memory and files on disk.
 
 ### Sending email
 
 The CRM emails password resets, team invitations, reminders and approval requests through any email account (SMTP). Until you set one up, those emails only go to the API log.
 
-Run **`run-crm-local.bat email`** (or `run-crm.bat email` with Docker) and answer the questions: the address to send from, its password and the name people see. Gmail, Yahoo and Zoho servers are filled in for you; for any other provider, give its SMTP server and port (465 or 587). It saves the settings, sends you a test email and restarts the CRM. Run it again to change them.
+Run **`run-crm-local.bat email`** (or `run-crm.bat email` with Docker; with the installer, **Set up email for Ledger CRM** in the Start menu) and answer the questions: the address to send from, its password and the name people see. Gmail, Yahoo and Zoho servers are filled in for you; for any other provider, give its SMTP server and port (465 or 587). It saves the settings, sends you a test email and restarts the CRM. Run it again to change them.
 
 **Gmail:** use an *App Password*, not your normal password. Turn on 2-Step Verification for the account, then create one at https://myaccount.google.com/apppasswords and paste its 16 letters. A Gmail account sends up to about 500 emails a day; for more, use your domain's mail service or a sending service such as Amazon SES, SendGrid or Brevo (their SMTP settings work the same way).
 

@@ -22,6 +22,9 @@ rem  source code, which needs Rust and the Microsoft C++ build tools (installed
 rem  too; Windows asks first) and 20-40 minutes. To always build from source:
 rem    set CRM_BUILD_FROM_SOURCE=1
 rem
+rem  It all runs in THIS window (ledger-crm.exe, the launcher): keep it open
+rem  while you use the CRM; close it, or type q and Enter, to stop.
+rem
 rem  Everything this file creates stays in the .local folder next to it: the
 rem  database (its own PostgreSQL on port 5433), uploaded files, settings with
 rem  generated secrets, and logs. Everything listens on this computer only.
@@ -38,6 +41,8 @@ set "AI_PY=%LOCAL%\pyenv\Scripts\python.exe"
 if exist "%LOCAL%\tools\python\crm-ai.txt" set "AI_PY=%LOCAL%\tools\python\python.exe"
 set "PGPORT=5433"
 set "APP=%LOCAL%\app"
+set "LAUNCHER=%ROOT%desktop\target\release\ledger-crm.exe"
+if exist "%APP%\ledger-crm.exe" set "LAUNCHER=%APP%\ledger-crm.exe"
 set "API_EXE=%ROOT%backend\target\release\crm-api.exe"
 set "WEB_DIR=%ROOT%frontend\.next\standalone"
 rem The ready-made build, once downloaded, is used in their place.
@@ -62,11 +67,6 @@ if not exist "%ROOT%backend\Cargo.toml" (
 
 set "ACTION=%~1"
 if "%ACTION%"=="" set "ACTION=start"
-rem Internal: each service runs in its own window through these.
-if /i "%ACTION%"=="__api" goto :svc_api
-if /i "%ACTION%"=="__web" goto :svc_web
-if /i "%ACTION%"=="__ai"  goto :svc_ai
-if /i "%ACTION%"=="__db"  goto :svc_db
 title Ledger CRM
 
 if /i "%ACTION%"=="start"  goto :start
@@ -83,7 +83,15 @@ exit /b 1
 rem ===========================================================================
 :start
 if not exist "%LOGS%" mkdir "%LOGS%"
-echo [1/6] Checking the tools...
+call :is_running
+if not errorlevel 1 (
+  echo Ledger CRM is already running: http://localhost:3000
+  start "" "http://localhost:3000"
+  exit /b 0
+)
+rem Services left over from an older version of this file, each in its own window.
+call :stop_services
+echo [1/3] Checking the tools...
 call :get_full
 call :need_postgres
 if errorlevel 1 goto :fail
@@ -92,47 +100,27 @@ if errorlevel 1 goto :fail
 call :need_python
 if errorlevel 1 goto :fail
 
-echo [2/6] Settings...
-call :ensure_settings
-if errorlevel 1 goto :fail
-call :load_settings
-
-call :stop_services
-echo [3/6] Database...
-call :start_db
-if errorlevel 1 goto :fail
-
-echo [4/6] Getting the app ready...
+echo [2/3] Getting the app ready...
 call :build
 if errorlevel 1 goto :fail
 
-echo [5/6] Starting the services...
-call :api_env
-call :migrate
-if errorlevel 1 goto :fail
-start "CRM API" /min cmd /c ""%~f0" __api"
-start "CRM AI" /min cmd /c ""%~f0" __ai"
-start "CRM Web" /min cmd /c ""%~f0" __web"
+echo [3/3] Starting Ledger CRM in this window...
+rem The launcher finds the packaged tools itself; these cover builds from source
+rem and tools installed in Windows.
+set "CRM_API_EXE=%API_EXE%"
+set "CRM_WEB_DIR=%WEB_DIR%"
+set "CRM_PGBIN=%PGBIN%"
+set "CRM_PYTHON=%AI_PY%"
+"%LAUNCHER%" --runtime "%LOCAL%" --home "%LOCAL%"
+exit /b %errorlevel%
 
-echo [6/6] Waiting for the app to answer...
-call :wait_web
-if errorlevel 1 goto :not_ready
-echo.
-echo ===========================================================================
-echo  Ledger CRM is running.
-echo.
-echo    App:   http://localhost:3000   (create your account and company there)
-echo    API:   http://localhost:8080
-echo.
-echo  The services run in minimized windows named "CRM ...". Closing this
-echo  window does not stop them; run-crm-local.bat stop does.
-echo  Logs: .local\logs
-echo ===========================================================================
-start "" "http://localhost:3000"
-goto :done
+:is_running
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $w=Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 'http://127.0.0.1:3000/login'; $a=Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 'http://127.0.0.1:8080/health/ready'; if($w.StatusCode -eq 200 -and $a.StatusCode -eq 200){ exit 0 } } catch {}; exit 1"
+exit /b %errorlevel%
 
 rem ===========================================================================
 :stop
+if exist "%LAUNCHER%" "%LAUNCHER%" --runtime "%LOCAL%" --home "%LOCAL%" --stop >nul 2>nul
 call :stop_services
 call :find_pg
 if not errorlevel 1 if exist "%PGDATA%\PG_VERSION" "%PGBIN%\pg_ctl.exe" stop -D "%PGDATA%" -m fast >nul 2>nul
@@ -140,7 +128,7 @@ echo Stopped. Your data is kept; run-crm-local.bat starts it again.
 goto :done
 
 :status
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:ROOT.TrimEnd('\'); $cl=@(Get-CimInstance Win32_Process | ForEach-Object { [string]$_.CommandLine } | Where-Object { $_.IndexOf($r, [StringComparison]::OrdinalIgnoreCase) -ge 0 }); foreach($s in @(@('API','crm-api\.exe'), @('Web','standalone\\server\.js'), @('AI','pyenv|tools\\python\\python\.exe'))){ $on=@($cl | Where-Object { $_ -match $s[1] }).Count -gt 0; Write-Host (($s[0]+':').PadRight(11) + $(if($on){'running'}else{'stopped'})) }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:ROOT.TrimEnd('\'); $cl=@(Get-CimInstance Win32_Process | ForEach-Object { [string]$_.CommandLine } | Where-Object { $_.IndexOf($r, [StringComparison]::OrdinalIgnoreCase) -ge 0 }); foreach($s in @(@('API','crm-api\.exe'), @('Web','standalone\\server\.js'), @('AI','pyenv|tools\\python\\python\.exe'), @('Launcher','ledger-crm\.exe'))){ $on=@($cl | Where-Object { $_ -match $s[1] }).Count -gt 0; Write-Host (($s[0]+':').PadRight(11) + $(if($on){'running'}else{'stopped'})) }"
 call :find_pg
 if errorlevel 1 goto :done
 "%PGBIN%\pg_ctl.exe" status -D "%PGDATA%" >nul 2>nul && (echo Database:  running) || (echo Database:  stopped)
@@ -158,6 +146,8 @@ if errorlevel 1 (
   echo Install it from https://git-scm.com/download/win and run this file again.
   goto :fail
 )
+echo Stopping Ledger CRM while it is updated...
+call :stop_quiet
 echo Getting the latest code...
 git pull --ff-only
 if errorlevel 1 (
@@ -168,38 +158,18 @@ set "FORCE_BUILD=1"
 goto :start
 
 :email
-if not exist "%SETTINGS%" (
+if not exist "%LAUNCHER%" (
   echo Run run-crm-local.bat once first, then set up email.
   goto :fail
 )
-echo.
-echo  Email setup. Password resets, team invitations, reminders and approvals
-echo  are sent from this address. Any email account works.
-echo.
-set "EM_FILE=%SETTINGS%"
-set "EM_OUT=%LOCAL%\email-address.txt"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $addr=([string](Read-Host 'Email address the CRM sends from, e.g. clinic@gmail.com')).Trim(); if($addr -notmatch '^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$'){ Write-Host 'That is not an email address.'; exit 1 }; $dom=$addr.Split('@')[1].ToLower(); $known=@{ 'gmail.com'='smtp.gmail.com'; 'googlemail.com'='smtp.gmail.com'; 'yahoo.com'='smtp.mail.yahoo.com'; 'yahoo.co.in'='smtp.mail.yahoo.com'; 'zoho.com'='smtp.zoho.com'; 'zohomail.com'='smtp.zoho.com'; 'zoho.in'='smtp.zoho.in'; 'zohomail.in'='smtp.zoho.in' }; $h=$known[$dom]; $port=465; if($h){ Write-Host ('  Mail server: '+$h+', port 465') } else { Write-Host '  Your email provider tells you its SMTP server, often in its help pages or admin panel.'; $h=([string](Read-Host 'SMTP server, e.g. smtp.yourdomain.com')).Trim(); if($h -notmatch '^[A-Za-z0-9.-]+$'){ Write-Host 'That is not a server name.'; exit 1 }; $p=([string](Read-Host 'Port: 465 or 587 [465]')).Trim(); if($p){ $port=[int]$p } }; $gmail=$h -eq 'smtp.gmail.com'; if($gmail){ Write-Host '  Gmail needs an App Password, not your normal password:'; Write-Host '  turn on 2-Step Verification, then create one at https://myaccount.google.com/apppasswords' } elseif($known[$dom]){ Write-Host '  Use an app password from your email account security settings.' }; $user=([string](Read-Host ('Login name ['+$addr+']'))).Trim(); if(-not $user){ $user=$addr }; $sec=Read-Host 'Password - not shown while you type' -AsSecureString; $pw=[Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)); if($gmail){ $pw=$pw -replace '\s','' }; if(-not $pw){ Write-Host 'No password given.'; exit 1 }; $name=([string](Read-Host 'Sender name people see [Ledger CRM]')) -replace '[<>,;:\\\[\]()@#$]',''; $name=$name.Trim(); if(-not $name){ $name='Ledger CRM' }; $cred=[Uri]::EscapeDataString($user)+':'+[Uri]::EscapeDataString($pw)+'@'+$h; if($port -eq 465){ $url='smtps://'+$cred+':465' } else { $url='smtp://'+$cred+':'+$port+'?tls=required' }; $f=$env:EM_FILE; $lines=@(); if(Test-Path -LiteralPath $f){ $lines=@(Get-Content -LiteralPath $f | Where-Object { $_ -notmatch '^(SMTP_URL|MAIL_FROM)=' }) }; $lines+=('SMTP_URL='+$url); $lines+=('MAIL_FROM='+$name+' <'+$addr+'>'); [IO.File]::WriteAllText($f, (($lines -join [char]10)+[char]10), (New-Object Text.UTF8Encoding $false)); [IO.File]::WriteAllText($env:EM_OUT, $addr); Write-Host '  Saved.'"
-if errorlevel 1 goto :fail
-set "TEST_TO="
-set /p TEST_TO=<"%EM_OUT%"
-del /q "%EM_OUT%" >nul 2>nul
-call :load_settings
-call :api_env
-echo   Sending a test email to %TEST_TO%...
-"%API_EXE%" mail-test "%TEST_TO%" > "%LOGS%\mail-test.log" 2>&1
-if errorlevel 1 goto :email_failed
-echo   Test email sent. Look in the inbox, and the spam folder, of %TEST_TO%.
-echo   Restarting the CRM so it uses this email...
-goto :start
-:email_failed
-type "%LOGS%\mail-test.log"
-findstr /c:"unknown command" "%LOGS%\mail-test.log" >nul && echo Run run-crm-local.bat update first: this version cannot send a test email yet.
-echo.
-echo The test email could not be sent; the settings are saved anyway.
-echo  - Gmail, Yahoo, Zoho: use an App Password, not your normal password.
-echo  - Check the server name and port with your email provider.
-echo Run %~nx0 email again to change them.
-goto :fail
+call :find_pg
+set "CRM_API_EXE=%API_EXE%"
+set "CRM_WEB_DIR=%WEB_DIR%"
+set "CRM_PGBIN=%PGBIN%"
+set "CRM_PYTHON=%AI_PY%"
+rem Asks for the account, sends a test email, then restarts Ledger CRM in this window.
+"%LAUNCHER%" --runtime "%LOCAL%" --home "%LOCAL%" --email
+exit /b %errorlevel%
 
 :reset
 echo.
@@ -212,9 +182,7 @@ if not "%CONFIRM%"=="DELETE" (
   echo Nothing was deleted.
   goto :done
 )
-call :stop_services
-call :find_pg
-if not errorlevel 1 if exist "%PGDATA%\PG_VERSION" "%PGBIN%\pg_ctl.exe" stop -D "%PGDATA%" -m fast >nul 2>nul
+call :stop_quiet
 rem Keep .local\tools (the downloaded programs); remove all data and secrets.
 for %%f in (pgdata files pyenv logs downloads) do if exist "%LOCAL%\%%f" rmdir /s /q "%LOCAL%\%%f"
 if exist "%SETTINGS%" del /q "%SETTINGS%"
@@ -467,77 +435,11 @@ if not errorlevel 1 exit /b 0
 echo Rust could not be set up. Install it from https://rustup.rs and run this file again.
 exit /b 1
 rem ===========================================================================
-rem  Settings: generated once with long random secrets, kept in .local
+rem  Settings: made with long random secrets by the launcher on first start
 rem ===========================================================================
-:ensure_settings
-if exist "%SETTINGS%" exit /b 0
-if exist "%PGDATA%\PG_VERSION" (
-  echo.
-  echo The database from an earlier install exists, but .local\settings.env is
-  echo missing. New secrets would not match it. Put the old file back, or run:
-  echo   run-crm-local.bat reset   to delete everything and start fresh.
-  exit /b 1
-)
-if not exist "%LOCAL%" mkdir "%LOCAL%"
-echo.
-echo  Optional: an Anthropic API key turns on the AI assistant. Without one the
-echo  assistant is switched off and everything else works. You can add it later
-echo  in .local\settings.env as ANTHROPIC_API_KEY=...
-set "CRM_AI_KEY="
-set /p "CRM_AI_KEY=Paste the key, or just press Enter to skip: "
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $rng=[Security.Cryptography.RandomNumberGenerator]::Create(); function Bytes($n){$b=New-Object byte[] $n; $rng.GetBytes($b); $b}; function Hex($n){(Bytes $n | ForEach-Object { $_.ToString('x2') }) -join ''}; $key=([string]$env:CRM_AI_KEY).Trim(); $lines=@('# Generated by run-crm-local.bat. Keep this file private; the database only opens with these passwords.', ('PG_SUPER_PASSWORD='+(Hex 24)), ('CRM_OWNER_PASSWORD='+(Hex 24)), ('CRM_APP_PASSWORD='+(Hex 24)), ('JWT_SECRET='+(Hex 32)), ('DATA_ENCRYPTION_KEY='+[Convert]::ToBase64String((Bytes 32))), ('INTELLIGENCE_INTERNAL_SECRET='+(Hex 32)), ('ANTHROPIC_API_KEY='+$key)); [IO.File]::WriteAllText($env:SETTINGS, (($lines -join [Environment]::NewLine)+[Environment]::NewLine), (New-Object Text.UTF8Encoding $false))"
-set "CRM_AI_KEY="
-if exist "%SETTINGS%" exit /b 0
-echo Could not create .local\settings.env
-exit /b 1
-
 :load_settings
 for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%SETTINGS%") do set "%%a=%%b"
 exit /b 0
-
-rem ===========================================================================
-rem  Database: a private PostgreSQL cluster in .local\pgdata on port 5433
-rem ===========================================================================
-:start_db
-call :find_pg
-if errorlevel 1 exit /b 1
-set "NEW_DB="
-if exist "%PGDATA%\PG_VERSION" goto :db_run
-echo   Creating the database (first run)...
-set "PWFILE=%LOCAL%\pg-init.tmp"
-powershell -NoProfile -Command "[IO.File]::WriteAllText($env:PWFILE, $env:PG_SUPER_PASSWORD)"
-"%PGBIN%\initdb.exe" -D "%PGDATA%" -U postgres --pwfile="%PWFILE%" -A scram-sha-256 -E UTF8 --locale=C > "%LOGS%\initdb.log" 2>&1
-set "INITDB_RC=%errorlevel%"
-del /q "%PWFILE%" >nul 2>nul
-if not "%INITDB_RC%"=="0" (
-  echo Creating the database failed. See .local\logs\initdb.log
-  exit /b 1
-)
-set "NEW_DB=1"
-:db_run
-"%PGBIN%\pg_ctl.exe" status -D "%PGDATA%" >nul 2>nul
-if not errorlevel 1 goto :db_ready
-rem Its own window, so closing this one never takes the database down with it.
-start "CRM Database" /min cmd /c ""%~f0" __db"
-set /a DB_WAIT=0
-:db_wait
-timeout /t 2 /nobreak >nul
-"%PGBIN%\pg_isready.exe" -h localhost -p %PGPORT% -q
-if not errorlevel 1 goto :db_ready
-set /a DB_WAIT+=1
-if %DB_WAIT% lss 45 goto :db_wait
-echo The database did not start. See .local\logs\postgres.log
-exit /b 1
-:db_ready
-if not defined NEW_DB exit /b 0
-echo   Creating the database roles...
-set "PGPASSWORD=%PG_SUPER_PASSWORD%"
-"%PGBIN%\psql.exe" -h localhost -p %PGPORT% -U postgres -d postgres -v ON_ERROR_STOP=1 -q -c "CREATE ROLE crm_owner LOGIN CREATEROLE PASSWORD '%CRM_OWNER_PASSWORD%'" -c "CREATE ROLE crm_app LOGIN NOBYPASSRLS PASSWORD '%CRM_APP_PASSWORD%'" -c "GRANT crm_app TO crm_owner WITH ADMIN OPTION" -c "CREATE DATABASE crm OWNER crm_owner" > "%LOGS%\roles.log" 2>&1
-set "ROLES_RC=%errorlevel%"
-set "PGPASSWORD="
-if "%ROLES_RC%"=="0" exit /b 0
-echo Creating the database roles failed. See .local\logs\roles.log
-exit /b 1
 
 rem ===========================================================================
 rem  Build (only what is missing, or everything after update)
@@ -547,13 +449,14 @@ call :get_bundle
 if errorlevel 1 goto :build_source
 set "API_EXE=%APP%\crm-api.exe"
 set "WEB_DIR=%APP%\standalone"
+set "LAUNCHER=%APP%\ledger-crm.exe"
 goto :build_ai
 :build_source
 set "API_EXE=%ROOT%backend\target\release\crm-api.exe"
 set "WEB_DIR=%ROOT%frontend\.next\standalone"
 call :need_rust
 if errorlevel 1 exit /b 1
-if exist "%API_EXE%" if not defined FORCE_BUILD goto :build_ai
+if exist "%API_EXE%" if exist "%ROOT%desktop\target\release\ledger-crm.exe" if not defined FORCE_BUILD goto :build_ai
 echo   Building the API (Rust; 10-20 minutes the first time)...
 pushd "%ROOT%backend"
 cargo build --release --locked --bin crm-api > "%LOGS%\build-api.log" 2>&1
@@ -561,6 +464,16 @@ set "RC=%errorlevel%"
 popd
 if not "%RC%"=="0" (
   echo Building the API failed. See .local\logs\build-api.log
+  exit /b 1
+)
+echo   Building the launcher...
+pushd "%ROOT%desktop"
+cargo build --release --locked > "%LOGS%\build-launcher.log" 2>&1
+set "RC=%errorlevel%"
+popd
+set "LAUNCHER=%ROOT%desktop\target\release\ledger-crm.exe"
+if not "%RC%"=="0" (
+  echo Building the launcher failed. See .local\logs\build-launcher.log
   exit /b 1
 )
 :build_ai
@@ -607,7 +520,7 @@ exit /b 1
 rem The ready-made API and web app for Windows, built by GitHub from this
 rem project (.github\workflows\windows-bundle.yml), checksum-checked.
 if defined CRM_BUILD_FROM_SOURCE exit /b 1
-if exist "%APP%\crm-api.exe" if exist "%APP%\standalone\server.js" if not defined FORCE_BUILD exit /b 0
+if exist "%APP%\ledger-crm.exe" if exist "%APP%\crm-api.exe" if exist "%APP%\standalone\server.js" if not defined FORCE_BUILD exit /b 0
 echo   Downloading the ready-made app...
 call :download "%BUNDLE_URL%/crm-windows-x64.txt" "%DL%\bundle.txt"
 if errorlevel 1 goto :bundle_failed
@@ -621,7 +534,7 @@ del /q "%DL%\bundle.txt" >nul 2>nul
 if not defined B_COMMIT goto :bundle_failed
 set "HAVE_COMMIT="
 if exist "%APP%\commit.txt" set /p HAVE_COMMIT=<"%APP%\commit.txt"
-if exist "%APP%\crm-api.exe" if "%HAVE_COMMIT%"=="%B_COMMIT%" (
+if exist "%APP%\ledger-crm.exe" if "%HAVE_COMMIT%"=="%B_COMMIT%" (
   echo   The ready-made app is already the latest.
   exit /b 0
 )
@@ -642,63 +555,27 @@ exit /b 0
 :bundle_failed
 del /q "%DL%\bundle.zip" >nul 2>nul
 if exist "%DL%\app" rmdir /s /q "%DL%\app"
-if exist "%APP%\crm-api.exe" if exist "%APP%\standalone\server.js" (
+if exist "%APP%\ledger-crm.exe" if exist "%APP%\crm-api.exe" if exist "%APP%\standalone\server.js" (
   echo   Could not get a newer ready-made app; keeping the one already here.
   exit /b 0
 )
 echo   The ready-made app could not be downloaded; building from the source code instead.
 exit /b 1
 
-:migrate
-"%API_EXE%" migrate > "%LOGS%\migrate.log" 2>&1
-if not errorlevel 1 exit /b 0
-echo Updating the database failed. See .local\logs\migrate.log
-exit /b 1
-
 rem ===========================================================================
 rem  Services
 rem ===========================================================================
+:stop_quiet
+if exist "%LAUNCHER%" "%LAUNCHER%" --runtime "%LOCAL%" --home "%LOCAL%" --stop >nul 2>nul
+call :stop_services
+call :find_pg
+if not errorlevel 1 if exist "%PGDATA%\PG_VERSION" "%PGBIN%\pg_ctl.exe" stop -D "%PGDATA%" -m fast >nul 2>nul
+exit /b 0
+
 :stop_services
 rem Finds this installation's service processes by their command lines (window titles are
 rem not reliable under Windows Terminal). The database is stopped separately with pg_ctl.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:ROOT.TrimEnd('\'); Get-CimInstance Win32_Process | Where-Object { $c=[string]$_.CommandLine; $c.IndexOf($r, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $c -match ' __(api|web|ai)\b|crm-api\.exe|pyenv|tools\\python\\python\.exe|standalone\\server\.js' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
-exit /b 0
-
-:svc_api
-title CRM API
-call :load_settings
-call :api_env
-"%API_EXE%" serve >> "%LOGS%\api.log" 2>&1
-exit /b
-
-:svc_ai
-title CRM AI
-call :load_settings
-set "INTELLIGENCE_ENV=development"
-set "INTELLIGENCE_CORE_API_URL=http://127.0.0.1:8080"
-cd /d "%ROOT%services\intelligence"
-"%AI_PY%" -m uvicorn --factory app.main:create_app --host 127.0.0.1 --port 8090 >> "%LOGS%\ai.log" 2>&1
-exit /b
-
-:svc_web
-title CRM Web
-set "NODE_ENV=production"
-set "PORT=3000"
-set "HOSTNAME=127.0.0.1"
-cd /d "%WEB_DIR%"
-node "%WEB_DIR%\server.js" >> "%LOGS%\web.log" 2>&1
-exit /b
-
-:svc_db
-title CRM Database
-call :find_pg
-"%PGBIN%\pg_ctl.exe" start -D "%PGDATA%" -w -t 60 -l "%LOGS%\postgres.log" -o "-p %PGPORT% -c listen_addresses=localhost" >nul 2>&1
-if errorlevel 1 exit /b 1
-rem Keep this window (the server's console) open while the server runs.
-:svc_db_keep
-timeout /t 10 /nobreak >nul
-"%PGBIN%\pg_ctl.exe" status -D "%PGDATA%" >nul 2>nul
-if not errorlevel 1 goto :svc_db_keep
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$r=$env:ROOT.TrimEnd('\'); Get-CimInstance Win32_Process | Where-Object { $c=[string]$_.CommandLine; $c.IndexOf($r, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $c -match ' __(api|web|ai)\b|ledger-crm\.exe|crm-api\.exe|pyenv|tools\\python\\python\.exe|standalone\\server\.js' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 exit /b 0
 
 :api_env
@@ -713,19 +590,6 @@ set "STORAGE_DIR=%LOCAL%\files"
 set "INTELLIGENCE_URL=http://127.0.0.1:8090"
 set "LOG_FORMAT=pretty"
 exit /b 0
-
-rem  Wait up to 5 minutes for the web app and the API.
-:wait_web
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$end=(Get-Date).AddMinutes(5); while((Get-Date) -lt $end){ try { $r=Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'http://127.0.0.1:3000/login'; $a=Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'http://127.0.0.1:8080/health/ready'; if($r.StatusCode -eq 200 -and $a.StatusCode -eq 200){ exit 0 } } catch {}; Write-Host -NoNewline '.'; Start-Sleep -Seconds 3 }; exit 1"
-exit /b %errorlevel%
-
-rem ===========================================================================
-:not_ready
-echo.
-echo The services started but the app did not answer in time.
-echo Look in .local\logs (api.log, web.log) or run:  run-crm-local.bat logs
-echo Another program may already use port 3000 or 8080.
-goto :fail
 
 :fail
 echo.
